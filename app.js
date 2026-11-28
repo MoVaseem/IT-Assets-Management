@@ -6599,7 +6599,8 @@ function bindGlobal() {
         if (!email) return toast('Please enter a user work email address', 'warn');
         if (!EMAIL_RE.test(email)) return toast('Please enter a valid email address', 'warn');
 
-        if (email.includes('vaseem') || email === 'movaseem@tractorjunction.com') {
+        const myEmail = (currentUser?.email || '').toLowerCase().trim();
+        if ((email === myEmail || email === 'movaseem@tractorjunction.com') && role !== 'it_admin') {
           return toast('⚠️ Aap apna Super IT Admin account demote nahi kar sakte.', 'warn');
         }
 
