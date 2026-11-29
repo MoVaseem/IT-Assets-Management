@@ -825,6 +825,8 @@ function initSupabase() {
 
 // ---------------- User Roles & Dynamic Permissions ----------------
 let currentUser = null; // { id: string, email: string, role: string }
+const SUPER_ADMIN_EMAILS = new Set(['movaseem@tractorjunction.com', 'movaseemjafri@gmail.com']);
+const isSuperAdminEmail = em => SUPER_ADMIN_EMAILS.has((em || '').toLowerCase().trim());
 
 function getUserRole() {
   if (!currentUser) return 'employee'; // unauthenticated fallback
@@ -832,13 +834,7 @@ function getUserRole() {
 
   // 1. PRIMARY SUPER ADMIN / ENGINEER: Mo Vaseem is ALWAYS it_admin! (Can NEVER be demoted)
   const phone = cleanPhone(currentUser?.phone || '');
-  if (phone === '8881709248') return 'it_admin';
-  const eng = (db.settings?.engineer || '').toLowerCase();
-  if (
-    email.includes('vaseem') || 
-    email === 'movaseem@tractorjunction.com' ||
-    (eng && (email === eng || eng.includes(email.split('@')[0])))
-  ) {
+  if (phone === '8881709248' || isSuperAdminEmail(email)) {
     return 'it_admin';
   }
 
@@ -862,9 +858,7 @@ function isUserAuthorized(email) {
   if (currentUser && currentUser.phone && findUserByMobile(currentUser.phone)) return true;
   if (!email) return false;
   const e = email.toLowerCase().trim();
-  const eng = (db.settings?.engineer || '').toLowerCase();
-  if (eng && (e.includes('vaseem') || eng.includes(e.split('@')[0]))) return true;
-  if (e.includes('vaseem') || e === 'movaseem@tractorjunction.com') return true;
+  if (isSuperAdminEmail(e)) return true;
   if (db.settings?.userRoleOverrides && db.settings.userRoleOverrides[e]) return true;
   if (Array.isArray(db.settings?.knownUsers) && db.settings.knownUsers.some(u => (u || '').toLowerCase().trim() === e)) return true;
   if (Array.isArray(db.settings?.itTeam) && db.settings.itTeam.some(t => {
@@ -2356,9 +2350,9 @@ function migrate(d) {
   if (!out.settings.userRoleOverrides || typeof out.settings.userRoleOverrides !== 'object') {
     out.settings.userRoleOverrides = {};
   } else {
-    // Mo Vaseem must never be overridden
+    // Super Admin must never be overridden
     Object.keys(out.settings.userRoleOverrides).forEach(k => {
-      if (k.toLowerCase().includes('vaseem')) delete out.settings.userRoleOverrides[k];
+      if (isSuperAdminEmail(k)) delete out.settings.userRoleOverrides[k];
     });
   }
   if (!Array.isArray(out.settings.knownUsers)) {
@@ -5565,7 +5559,7 @@ PAGES.settings = () => {
 
           <div style="display:flex;flex-direction:column;gap:8px;max-height:480px;overflow-y:auto;padding-right:4px;">
             ${allKnownEmails.length ? allKnownEmails.map(em => {
-              const r = userOverrides[em] || (em.includes('hr') ? 'hr' : 'it_admin');
+              const r = userOverrides[em] || (isSuperAdminEmail(em) ? 'it_admin' : (em.includes('hr') ? 'hr' : 'employee'));
               const rMeta = DEFAULT_ROLE_PERMS[r] || { name: r, icon: '👤', badgeCls: 'role-hr' };
               const isMe = currentUser && currentUser.email && low(currentUser.email) === low(em);
               const emp = (db.employees || []).find(e => (e.email || '').toLowerCase() === low(em));
@@ -6600,7 +6594,7 @@ function bindGlobal() {
         if (!EMAIL_RE.test(email)) return toast('Please enter a valid email address', 'warn');
 
         const myEmail = (currentUser?.email || '').toLowerCase().trim();
-        if ((email === myEmail || email === 'movaseem@tractorjunction.com') && role !== 'it_admin') {
+        if ((email === myEmail || isSuperAdminEmail(email)) && role !== 'it_admin') {
           return toast('⚠️ Aap apna Super IT Admin account demote nahi kar sakte.', 'warn');
         }
 
@@ -7109,7 +7103,7 @@ async function init() {
   if (db.settings?.userRoleOverrides) {
     let cleaned = false;
     Object.keys(db.settings.userRoleOverrides).forEach(k => {
-      if (k.toLowerCase().includes('vaseem')) {
+      if (isSuperAdminEmail(k)) {
         delete db.settings.userRoleOverrides[k];
         cleaned = true;
       }
