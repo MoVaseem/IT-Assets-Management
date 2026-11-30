@@ -844,8 +844,7 @@ function getUserRole() {
   const email = (currentUser.email || '').toLowerCase().trim();
 
   // 1. PRIMARY SUPER ADMIN / ENGINEER: Mo Vaseem is ALWAYS it_admin! (Can NEVER be demoted)
-  const phone = cleanPhone(currentUser?.phone || '');
-  if (phone === '8881709248' || isSuperAdminEmail(email)) {
+  if (isSuperAdminEmail(email)) {
     return 'it_admin';
   }
 
@@ -946,7 +945,6 @@ async function backfillUserRoles() {
 }
 
 function isUserAuthorized(email) {
-  if (currentUser && currentUser.phone && findUserByMobile(currentUser.phone)) return true;
   if (!email) return false;
   const e = email.toLowerCase().trim();
   if (isSuperAdminEmail(e)) return true;
@@ -1109,83 +1107,6 @@ function applyRoleNavRestrictions() {
   }
 }
 
-// ---------------- Mobile & User Resolution Helpers ----------------
-
-function cleanPhone(phone) {
-  if (!phone) return '';
-  const digits = String(phone).replace(/\D/g, '');
-  if (digits.length === 10) return digits;
-  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
-  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
-  return digits.length > 10 ? digits.slice(-10) : digits;
-}
-
-function findUserByMobile(phoneInput) {
-  const p = cleanPhone(phoneInput);
-  if (!p || p.length !== 10) return null;
-
-  // 1. Primary IT Admin (Mo Vaseem) - by phone
-  const adminPhones = ['8881709248'];
-  if (db.settings && db.settings.engineerPhone) adminPhones.push(cleanPhone(db.settings.engineerPhone));
-  if (db.settings && db.settings.userPhones) {
-    Object.keys(db.settings.userPhones).forEach(em => {
-      if (em.toLowerCase().includes('vaseem')) {
-        adminPhones.push(cleanPhone(db.settings.userPhones[em]));
-      }
-    });
-  }
-  if (adminPhones.includes(p)) {
-    return {
-      id: 'admin-vaseem',
-      name: 'Mo Vaseem',
-      email: 'movaseem@tractorjunction.com',
-      phone: p,
-      role: 'it_admin'
-    };
-  }
-
-  // 2. Check userPhones mapping in db.settings
-  if (db.settings && db.settings.userPhones) {
-    for (const [email, userPhone] of Object.entries(db.settings.userPhones)) {
-      if (cleanPhone(userPhone) === p) {
-        const em = email.toLowerCase().trim();
-        const role = (db.settings.userRoleOverrides && db.settings.userRoleOverrides[em]) || 'employee';
-        const emp = (db.employees || []).find(e => (e.email || '').toLowerCase().trim() === em);
-        return {
-          id: emp?.id || ('user-' + p),
-          name: emp?.name || email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
-          email: em,
-          phone: p,
-          role: role,
-          empCode: emp?.empCode || ''
-        };
-      }
-    }
-  }
-
-  // 3. Check employees list (e.phone, e.contact, e.mobile)
-  if (Array.isArray(db.employees)) {
-    const emp = db.employees.find(e => {
-      const ph = cleanPhone(e.phone || e.contact || e.mobile);
-      return ph === p;
-    });
-    if (emp) {
-      const em = (emp.email || '').toLowerCase().trim() || `${emp.name.toLowerCase().replace(/[^a-z0-9]/g, '.')}@tractorjunction.com`;
-      const role = (db.settings?.userRoleOverrides && db.settings.userRoleOverrides[em]) || (emp.role || 'employee');
-      return {
-        id: emp.id || ('emp-' + (emp.empCode || p)),
-        name: emp.name || 'Employee',
-        email: em,
-        phone: p,
-        role: role,
-        empCode: emp.empCode || ''
-      };
-    }
-  }
-
-  return null;
-}
-
 function getPortalRedirectUrl() {
   const isLocal = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost' || window.location.protocol === 'file:';
   return isLocal ? 'https://movaseem.github.io/IT-Assets-Management/' : window.location.href.split('#')[0];
@@ -1212,17 +1133,10 @@ function setupAuthListeners() {
   const forgotBtn = $('#btn-forgot-password');
   if (forgotBtn) {
     forgotBtn.onclick = async () => {
-      const raw = $('#auth-email')?.value.trim() || '';
-      let email = raw;
-      const cleanNum = cleanPhone(raw);
-      if (cleanNum && cleanNum.length === 10) {
-        const found = findUserByMobile(cleanNum);
-        if (found && found.email) email = found.email;
-        else if (cleanNum === '8881709248') email = 'movaseem@tractorjunction.com';
-      }
+      const email = ($('#auth-email')?.value.trim() || '').toLowerCase();
       if (!email || !EMAIL_RE.test(email)) {
         if (errBox) {
-          errBox.textContent = 'Kripya apna valid Work Email ya registered Mobile Number upar enter karein, fir "Forgot password" par click karein.';
+          errBox.textContent = 'Kripya apna valid Work Email upar enter karein, fir "Forgot password" par click karein.';
           errBox.style.display = 'block';
         }
         return;
@@ -1258,15 +1172,10 @@ function setupAuthListeners() {
       const password = $('#auth-password')?.value;
       if (!rawInput || !password) return;
 
-      let email = rawInput;
-      const cleanNum = cleanPhone(rawInput);
-      if (cleanNum && cleanNum.length === 10) {
-        const found = findUserByMobile(cleanNum);
-        if (found && found.email) {
-          email = found.email;
-        } else if (cleanNum === '8881709248') {
-          email = 'movaseem@tractorjunction.com';
-        }
+      const email = rawInput.toLowerCase();
+      if (!EMAIL_RE.test(email)) {
+        if (errBox) { errBox.textContent = 'Kripya apna valid Work Email enter karein.'; errBox.style.display = 'block'; }
+        return;
       }
 
       if (submitBtn) {
@@ -1313,7 +1222,7 @@ function setupAuthListeners() {
           if (msg.includes('Email not confirmed')) {
             msg = 'Email confirm nahi hua hai. Supabase Dashboard ➔ Users me jakar is email ko "Confirm User" karein ya Confirm email setting OFF karein.';
           } else if (msg.includes('Invalid login credentials')) {
-            msg = 'Email/Mobile ya Password galat hai. Kripya check karke dobara try karein, ya IT Admin se invite link lein.';
+            msg = 'Email ya Password galat hai. Kripya check karke dobara try karein, ya IT Admin se invite link lein.';
           }
           errBox.textContent = msg;
           errBox.style.display = 'block';
@@ -1641,7 +1550,7 @@ function getIsolatedAuthClient() {
   }
 }
 
-async function showUserInviteModal(email, role, phone = '', name = '', tempPass = '') {
+async function showUserInviteModal(email, role, name = '', tempPass = '') {
   const roleMeta = DEFAULT_ROLE_PERMS[role] || { name: role, icon: '👤', badgeCls: 'role-hr' };
   const origin = window.location.origin + window.location.pathname;
   const isLocal = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
@@ -1652,12 +1561,6 @@ async function showUserInviteModal(email, role, phone = '', name = '', tempPass 
 
   const password = tempPass || (generateTempPassword());
   const userName = name || email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-
-  // Format phone number for WhatsApp
-  let phoneDigits = (phone || '').replace(/\D/g, '');
-  if (phoneDigits.length === 10) {
-    phoneDigits = '91' + phoneDigits;
-  }
 
   let accessSummaryLine = '';
   if (role === 'employee') {
@@ -1686,17 +1589,6 @@ ${accessSummaryLine}
 
 Kripya upar diye gaye link par jakar sign in karein aur apna password update kar lein.
 - IT Administrator, TractorJunction`;
-
-  const waLink = phoneDigits 
-    ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(shareText)}`
-    : `https://wa.me/?text=${encodeURIComponent(shareText)}`;
-
-  // Open WhatsApp Web/App immediately in new tab so browser popup blocker doesn't block it
-  if (phoneDigits) {
-    try {
-      window.open(waLink, '_blank');
-    } catch (_) {}
-  }
 
   // 1) The invite itself: save the role server-side FIRST (this is what lets the email sign up / log in).
   //    Only an IT admin session can write this table.
@@ -1749,7 +1641,7 @@ Kripya upar diye gaye link par jakar sign in karein aur apna password update kar
       emailStatus = `⚠️ ${e.message}`;
     }
   } else {
-    emailStatus = '⚠️ Supabase auth offline. Share invitation via WhatsApp or direct copy below.';
+    emailStatus = '⚠️ Supabase auth offline. Invitation text neeche copy karke bhejein.';
   }
 
   if (inviteSaved === 'nosetup') {
@@ -1758,36 +1650,11 @@ Kripya upar diye gaye link par jakar sign in karein aur apna password update kar
 
   const body = `
     <div style="padding:4px 0;">
-      ${phoneDigits ? `
-      <div style="background:linear-gradient(135deg, #075e54, #128c7e);border-radius:8px;padding:12px 14px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
-        <div>
-          <div style="font-weight:700;color:#fff;font-size:13.5px;display:flex;align-items:center;gap:6px;">
-            <span>💬 WhatsApp Invite Ready</span>
-            <span style="background:rgba(255,255,255,0.2);padding:2px 8px;border-radius:12px;font-size:11px;">+${phoneDigits}</span>
-          </div>
-          <div style="color:rgba(255,255,255,0.9);font-size:12px;margin-top:2px;">Agar WhatsApp tab apne aap open nahi hua ho to yahan click karein:</div>
-        </div>
-        <a href="${waLink}" target="_blank" class="btn" style="background:#25D366;color:#fff;font-weight:700;font-size:12.5px;padding:7px 16px;border:none;text-decoration:none;display:inline-flex;align-items:center;gap:6px;border-radius:6px;box-shadow:0 2px 4px rgba(0,0,0,0.15);">
-          🚀 Send on WhatsApp →
-        </a>
-      </div>
-      ` : `
-      <div style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-        <div>
-          <div style="font-weight:700;color:var(--text);font-size:13px;">💬 WhatsApp Direct Share</div>
-          <div style="color:var(--muted);font-size:12px;">Mobile number enter nahi tha, par aap direct WhatsApp par share kar sakte hain:</div>
-        </div>
-        <a href="${waLink}" target="_blank" class="btn" style="background:#25D366;color:#fff;font-weight:700;font-size:12.5px;padding:7px 14px;border:none;text-decoration:none;display:inline-flex;align-items:center;gap:6px;border-radius:6px;">
-          💬 Open WhatsApp
-        </a>
-      </div>
-      `}
-
       <div style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
           <div>
             <b style="font-size:14px;color:var(--text);">${esc(userName)}</b>
-            <div style="font-size:12px;color:var(--muted);">${esc(email)}${phone ? ` · 📱 ${esc(phone)}` : ''}</div>
+            <div style="font-size:12px;color:var(--muted);">${esc(email)}</div>
           </div>
           <span class="user-role-badge ${roleMeta.badgeCls}">${roleMeta.icon} ${esc(roleMeta.name)}</span>
         </div>
@@ -1809,21 +1676,12 @@ Kripya upar diye gaye link par jakar sign in karein aur apna password update kar
 
       <div style="position:relative;margin-bottom:12px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
-          <label style="font-size:11px;font-weight:700;color:var(--muted);">INVITATION MESSAGE (EMAIL + WHATSAPP):</label>
+          <label style="font-size:11px;font-weight:700;color:var(--muted);">INVITATION MESSAGE:</label>
         </div>
         <textarea id="invite-share-msg" rows="7" style="width:100%;font-size:12px;font-family:monospace;background:rgba(0,0,0,0.25);padding:10px;border-radius:6px;border:1px solid var(--line);color:var(--text);resize:vertical;" readonly>${esc(shareText)}</textarea>
       </div>
 
       <div class="toolbar" style="margin:0;gap:8px;flex-wrap:wrap;">
-        ${phoneDigits ? `
-          <a href="${waLink}" target="_blank" class="btn primary sm" style="background:#25D366;border-color:#25D366;color:#fff;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
-            💬 Send to WhatsApp (+${phoneDigits})
-          </a>
-        ` : `
-          <a href="${waLink}" target="_blank" class="btn primary sm" style="background:#25D366;border-color:#25D366;color:#fff;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
-            💬 Open WhatsApp to Share
-          </a>
-        `}
         <button type="button" class="btn sm" id="btn-copy-invite-msg">📋 Copy Invitation Text</button>
         <button type="button" class="btn sm" id="btn-resend-invite-email" data-email="${esc(email)}">📧 Re-send Email</button>
       </div>
@@ -5145,7 +5003,7 @@ function showEmp(id) {
         ? `<button class="btn sm" data-act="del-it-member" data-val="${esc(matchedIT)}" title="Currently in IT Team (Click to remove)" style="color:var(--ok)">✔ IT Person</button>` 
         : `<button class="btn sm" data-act="add-emp-to-it" data-name="${esc(e.name)}" title="Add this employee as an IT Team Person">🛠️ + Add to IT Team</button>`
       ) : ''}
-      ${isITAdmin() && e.email ? `<button class="btn sm" data-act="invite-emp-user" data-id="${esc(e.id)}" title="Invite this employee to Portal (Email + WhatsApp)">✉️ Invite to Portal</button>` : ''}
+      ${isITAdmin() && e.email ? `<button class="btn sm" data-act="invite-emp-user" data-id="${esc(e.id)}" title="Invite this employee to Portal (Email)">✉️ Invite to Portal</button>` : ''}
       ${canDo('canAssignAsset') ? `<button class="btn sm" data-act="handover-sig" data-emp="${e.id}">✍ E-Handover</button>` : ''}
       ${canDo('canAssignAsset') ? `<button class="btn sm" data-act="print-handover" data-emp="${e.id}">🖨 Handover form</button>` : ''}
       ${(e.status || 'Active') !== 'Exited' ? `<button class="btn sm" data-act="offboard-wizard" data-id="${esc(e.id)}">${canDo('canAssignAsset') ? '🚪 Exit Clearance' : '🚪 Mark Exited'}</button>` : `<button class="btn sm" data-act="print-clearance" data-id="${esc(e.id)}">🖨 Clearance letter</button>`}
@@ -5963,7 +5821,7 @@ PAGES.settings = () => {
             <div style="display:flex;align-items:center;gap:8px;">
               <span class="badge b-acc" style="font-size:12px;padding:4px 10px;font-weight:600;">${allKnownEmails.length} Authorized User(s)</span>
               <button class="btn primary" data-act="open-invite-user-modal" style="font-weight:600;padding:6px 14px;font-size:13px;display:inline-flex;align-items:center;gap:6px;">
-                ✉️ + Invite New User (Email + WhatsApp)
+                ✉️ + Invite New User (Email)
               </button>
             </div>
           </div>
@@ -5971,7 +5829,7 @@ PAGES.settings = () => {
           <div style="margin-bottom:16px;background:var(--panel2);padding:14px 16px;border-radius:10px;border:1px solid var(--line);">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
               <span style="font-size:12.5px;font-weight:700;color:var(--text);display:inline-flex;align-items:center;gap:6px;">
-                <span>⚡ Quick User Provisioning &amp; Dual Invite (Email + WhatsApp):</span>
+                <span>⚡ Quick User Provisioning &amp; Email Invite:</span>
               </span>
               <span id="assign-role-hint-badge" style="font-size:12px;color:var(--muted);">
                 ${getRoleHintText('employee')}
@@ -5982,12 +5840,8 @@ PAGES.settings = () => {
               <div style="flex:1.8;min-width:240px;">
                 <input id="assign-role-email" list="dl_quick_assign_emps" placeholder="Work Email (e.g. user@tractorjunction.com)" style="width:100%;font-size:13px;padding:9px 12px;" autocomplete="off">
                 <datalist id="dl_quick_assign_emps">
-                  ${(db.employees || []).slice(0, 300).map(e => `<option value="${esc(e.email || '')}">${esc(e.emp_id ? e.emp_id + ' - ' : '')}${esc(e.name || '')} (${esc(e.contact || e.phone || '')})</option>`).join('')}
+                  ${(db.employees || []).slice(0, 300).map(e => `<option value="${esc(e.email || '')}">${esc(e.emp_id ? e.emp_id + ' - ' : '')}${esc(e.name || '')} </option>`).join('')}
                 </datalist>
-              </div>
-
-              <div style="flex:1.4;min-width:190px;">
-                <input id="assign-role-phone" type="tel" placeholder="Mobile / WhatsApp No. (e.g. 9876543210)" style="width:100%;font-size:13px;padding:9px 12px;">
               </div>
 
               <div style="flex:1.2;min-width:180px;">
@@ -6012,7 +5866,6 @@ PAGES.settings = () => {
               const rMeta = DEFAULT_ROLE_PERMS[r] || { name: r, icon: '👤', badgeCls: 'role-hr' };
               const isMe = currentUser && currentUser.email && low(currentUser.email) === low(em);
               const emp = (db.employees || []).find(e => (e.email || '').toLowerCase() === low(em));
-              const userPhone = (db.settings.userPhones && db.settings.userPhones[em]) || (emp ? (emp.contact || emp.phone || '') : '');
               
               return `
               <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--panel2);border-radius:8px;border:1px solid var(--line);font-size:13px;gap:12px;flex-wrap:wrap;">
@@ -6023,7 +5876,7 @@ PAGES.settings = () => {
                       <span style="font-weight:700;color:var(--text);font-size:13px;">${esc(em)}</span>
                       ${isMe ? '<span class="badge b-ok" style="font-size:10px;font-weight:700;">You (Super Admin)</span>' : ''}
                     </div>
-                    ${emp || userPhone ? `<span style="font-size:11.5px;color:var(--muted);">${emp ? esc(emp.name) : ''}${emp && emp.department ? ' · ' + esc(emp.department) : ''}${userPhone ? ' · 📱 ' + esc(userPhone) : ''}</span>` : ''}
+                    ${emp ? `<span style="font-size:11.5px;color:var(--muted);">${esc(emp.name)}${emp.department ? ' · ' + esc(emp.department) : ''}</span>` : ''}
                   </div>
                 </div>
 
@@ -6039,7 +5892,7 @@ PAGES.settings = () => {
                     </select>
                   </div>
                   
-                  <button class="btn sm" data-act="send-invite-user" data-email="${esc(em)}" title="Send WhatsApp &amp; Email Invite with login link" style="padding:4px 12px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+                  <button class="btn sm" data-act="send-invite-user" data-email="${esc(em)}" title="Send Email Invite with login link" style="padding:4px 12px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
                     ✉️ Invite / Share
                   </button>
 
@@ -6779,18 +6632,6 @@ function bindGlobal() {
       return;
     }
   });
-  document.addEventListener('input', e => {
-    if (e.target && e.target.id === 'assign-role-email') {
-      const val = (e.target.value || '').trim().toLowerCase();
-      const phoneInp = document.getElementById('assign-role-phone');
-      if (phoneInp && !phoneInp.value) {
-        const found = (db.employees || []).find(emp => (emp.email || '').toLowerCase() === val);
-        if (found && (found.contact || found.phone)) {
-          phoneInp.value = found.contact || found.phone;
-        }
-      }
-    }
-  });
   document.addEventListener('toggle', e => {
     if (e.target && e.target.classList && e.target.classList.contains('settings-accordion')) {
       const panel = e.target.dataset.panel;
@@ -7029,15 +6870,13 @@ function bindGlobal() {
         save();
         updateAuthUI();
         render();
-        showUserInviteModal(em, role, e.contact || e.phone || '', e.name, tempPass);
+        showUserInviteModal(em, role, e.name, tempPass);
         break;
       }
       case 'save-user-role-btn': {
         const emailInp = $('#assign-role-email');
-        const phoneInp = $('#assign-role-phone');
         const roleSel = $('#assign-role-select');
         const email = norm(emailInp?.value || '').toLowerCase();
-        let phone = norm(phoneInp?.value || '');
         const role = roleSel?.value || 'employee';
 
         if (!email) return toast('Please enter a user work email address', 'warn');
@@ -7049,16 +6888,11 @@ function bindGlobal() {
         }
 
         const emp = (db.employees || []).find(e => (e.email || '').toLowerCase() === email);
-        if (!phone && emp) {
-          phone = emp.contact || emp.phone || '';
-        }
         const name = emp ? emp.name : email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         const tempPass = generateTempPassword();
 
         if (!db.settings.userRoleOverrides) db.settings.userRoleOverrides = {};
         db.settings.userRoleOverrides[email] = role;
-        if (!db.settings.userPhones) db.settings.userPhones = {};
-        if (phone) db.settings.userPhones[email] = phone;
         trackUserLogin(email);
         dirtyQueue.settings = true;
         save();
@@ -7066,7 +6900,7 @@ function bindGlobal() {
         render();
 
         toast(`User ${email} authorized as ${getUserRoleName(role)}! 🔐`, 'ok');
-        showUserInviteModal(email, role, phone, name, tempPass);
+        showUserInviteModal(email, role, name, tempPass);
         break;
       }
       case 'send-invite-user': {
@@ -7075,9 +6909,8 @@ function bindGlobal() {
         const role = (db.settings.userRoleOverrides && db.settings.userRoleOverrides[email]) || 'employee';
         const emp = (db.employees || []).find(e => (e.email || '').toLowerCase() === email);
         const name = emp ? emp.name : email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-        const phone = (db.settings.userPhones && db.settings.userPhones[email]) || (emp ? (emp.contact || emp.phone || '') : '');
         const tempPass = generateTempPassword();
-        showUserInviteModal(email, role, phone, name, tempPass);
+        showUserInviteModal(email, role, name, tempPass);
         break;
       }
       case 'del-user-role': {
@@ -7087,9 +6920,6 @@ function bindGlobal() {
           delete db.settings.userRoleOverrides[email];
         }
         if (!isSuperAdminEmail(email)) dropUserRole(email);
-        if (db.settings.userPhones) {
-          delete db.settings.userPhones[email];
-        }
         if (Array.isArray(db.settings.knownUsers)) {
           db.settings.knownUsers = db.settings.knownUsers.filter(u => (u || '').toLowerCase().trim() !== email);
         }
@@ -7497,9 +7327,6 @@ function cleanCorruptedDataLocations() {
   if (!db.settings.userRoleOverrides || typeof db.settings.userRoleOverrides !== 'object') {
     db.settings.userRoleOverrides = {};
   }
-  if (!db.settings.userPhones || typeof db.settings.userPhones !== 'object') {
-    db.settings.userPhones = {};
-  }
   if (!db.settings.smsApiKey) {
     db.settings.smsApiKey = '';
   }
@@ -7549,7 +7376,6 @@ async function init() {
   await checkAuthOnLoad();
 
   if (!db.settings) db.settings = {};
-  if (!db.settings.userPhones) db.settings.userPhones = {};
   // Ensure Mo Vaseem is ALWAYS restored as IT Admin in memory and in settings
   if (db.settings?.userRoleOverrides) {
     let cleaned = false;
@@ -7565,11 +7391,7 @@ async function init() {
     }
   }
 
-  if (currentUser && currentUser.phone) {
-    const refreshed = findUserByMobile(currentUser.phone);
-    if (refreshed) currentUser = refreshed;
-  }
-  if (currentUser && (isSuperAdminEmail(currentUser.email) || cleanPhone(currentUser.phone) === '8881709248')) {
+  if (currentUser && isSuperAdminEmail(currentUser.email)) {
     currentUser.role = 'it_admin';
   }
   updateAuthUI();
