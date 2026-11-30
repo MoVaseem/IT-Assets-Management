@@ -6016,41 +6016,26 @@ PAGES.settings = () => {
     <div class="settings-panel-head">
       <div>
         <h3>🔐 User Roles &amp; Permissions Manager</h3>
-        <span class="sub">Control what each role (HR Team, Viewer, Finance) or specific user can see and do in the portal</span>
+        <span class="sub">Users ko invite karein aur har role ke access rights manage karein</span>
       </div>
-      <span class="badge b-acc" style="font-size:11px;font-weight:600;">${allKnownEmails.length} User(s)</span>
+      <div style="display:flex;gap:6px;align-items:center;background:var(--panel);padding:4px;border-radius:9px;border:1px solid var(--line);">
+        <button type="button" class="btn sm ${(ui.rolesSubTab || 'users') === 'users' ? 'primary' : ''}" data-roles-subtab="users">👥 Users &amp; Invites (${allKnownEmails.length})</button>
+        <button type="button" class="btn sm ${ui.rolesSubTab === 'perms' ? 'primary' : ''}" data-roles-subtab="perms">🛡️ Role Permissions</button>
+      </div>
     </div>
     <div class="settings-accordion-body">
-      <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin-bottom: 8px;">
-        <!-- Card A: User Role Assignment (Expanded Full-Width) -->
-        <div class="card" style="grid-column: 1 / -1; display: flex; flex-direction: column; margin-bottom: 16px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:12px;">
-            <div>
-              <h4 style="margin:0;font-size:15px;display:flex;align-items:center;gap:8px;">
-                <span>👥 Assigned User Roles &amp; Access Management</span>
-              </h4>
-              <p class="hint" style="margin:3px 0 0;font-size:12.5px;">Authorized company users jinhe portal access diya gaya hai (Invite-Only System):</p>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span class="badge b-acc" style="font-size:12px;padding:4px 10px;font-weight:600;">${allKnownEmails.length} Authorized User(s)</span>
-              <button class="btn primary" data-act="open-invite-user-modal" style="font-weight:600;padding:6px 14px;font-size:13px;display:inline-flex;align-items:center;gap:6px;">
-                ✉️ + Invite New User (Email)
-              </button>
-            </div>
-          </div>
-          
-          <div style="margin-bottom:16px;background:var(--panel2);padding:14px 16px;border-radius:10px;border:1px solid var(--line);">
+      <!-- Sub-tab 1: Users & Invites -->
+      <div data-roles-pane="users" ${(ui.rolesSubTab || 'users') === 'users' ? '' : 'hidden'}>
+          <div style="margin-bottom:14px;background:var(--panel2);padding:14px 16px;border-radius:10px;border:1px solid var(--line);">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-              <span style="font-size:12.5px;font-weight:700;color:var(--text);display:inline-flex;align-items:center;gap:6px;">
-                <span>⚡ Quick User Provisioning &amp; Email Invite:</span>
-              </span>
+              <span style="font-size:12.5px;font-weight:700;color:var(--text);">⚡ Quick Invite &amp; Role Assign</span>
               <span id="assign-role-hint-badge" style="font-size:12px;color:var(--muted);">
                 ${getRoleHintText('employee')}
               </span>
             </div>
 
             <div class="inline" style="gap:10px;align-items:center;flex-wrap:wrap;">
-              <div style="flex:1.8;min-width:260px;position:relative;">
+              <div style="flex:1.8;min-width:250px;position:relative;">
                 <input id="assign-role-email" placeholder="Search by Name, Work Email, Emp Code or Phone..." style="width:100%;font-size:13px;padding:9px 12px;" autocomplete="off">
                 <div id="assign-role-suggest" hidden style="position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,0.35);max-height:290px;overflow-y:auto;z-index:60;"></div>
               </div>
@@ -6113,7 +6098,7 @@ PAGES.settings = () => {
               
               return `
               <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--panel2);border-radius:8px;border:1px solid var(--line);font-size:13px;gap:12px;flex-wrap:wrap;">
-                <div style="display:flex;align-items:center;gap:12px;flex:1.5;min-width:280px;">
+                <div style="display:flex;align-items:center;gap:12px;flex:1.5;min-width:260px;">
                   <span class="user-role-badge ${rMeta.badgeCls}" style="font-size:11px;padding:4px 10px;white-space:nowrap;letter-spacing:0.04em;">${rMeta.icon} ${esc(rMeta.name)}</span>
                   <div style="display:flex;flex-direction:column;gap:2px;">
                     <div style="display:flex;align-items:center;gap:8px;">
@@ -6124,107 +6109,81 @@ PAGES.settings = () => {
                   </div>
                 </div>
 
-                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                  <div style="display:flex;align-items:center;gap:6px;">
-                    <span style="font-size:11.5px;color:var(--muted);font-weight:600;">Role:</span>
-                    <select class="user-role-quick-change" data-email="${esc(em)}" style="font-size:12px;padding:4px 10px;font-weight:600;min-width:140px;">
-                      <option value="employee" ${r === 'employee' ? 'selected' : ''}>👤 Employee</option>
-                      <option value="hr" ${r === 'hr' ? 'selected' : ''}>👤 HR Team</option>
-                      <option value="it_admin" ${r === 'it_admin' ? 'selected' : ''}>👑 IT Admin</option>
-                      <option value="viewer" ${r === 'viewer' ? 'selected' : ''}>👁️ Viewer</option>
-                      <option value="finance" ${r === 'finance' ? 'selected' : ''}>💼 Finance</option>
-                    </select>
-                  </div>
-                  
-                  <button class="btn sm" data-act="send-invite-user" data-email="${esc(em)}" title="Send Email Invite with login link" style="padding:4px 12px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
-                    ✉️ Invite / Share
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <select class="user-role-quick-change" data-email="${esc(em)}" style="font-size:12px;padding:4px 10px;font-weight:600;min-width:135px;">
+                    <option value="employee" ${r === 'employee' ? 'selected' : ''}>👤 Employee</option>
+                    <option value="hr" ${r === 'hr' ? 'selected' : ''}>👤 HR Team</option>
+                    <option value="it_admin" ${r === 'it_admin' ? 'selected' : ''}>👑 IT Admin</option>
+                    <option value="viewer" ${r === 'viewer' ? 'selected' : ''}>👁️ Viewer</option>
+                    <option value="finance" ${r === 'finance' ? 'selected' : ''}>💼 Finance</option>
+                  </select>
+                  <button class="btn sm" data-act="send-invite-user" data-email="${esc(em)}" title="Send Email Invite" style="padding:4px 12px;font-size:12px;font-weight:600;">
+                    ✉️ Invite
                   </button>
-
                   ${userOverrides[em] && !isMe ? `
-                    <button class="btn sm danger" data-act="del-user-role" data-email="${esc(em)}" title="Remove custom role override" style="padding:4px 10px;font-size:12px;">
-                      ✕ Remove
+                    <button class="btn sm danger" data-act="del-user-role" data-email="${esc(em)}" title="Remove access" style="padding:4px 10px;font-size:12px;">
+                      ✕
                     </button>
                   ` : ''}
                 </div>
               </div>`;
-            }).join('') : '<span class="muted" style="font-size:13px;padding:16px;text-align:center;">No registered users yet. Type an email above to pre-assign a role.</span>'}
+            }).join('') : '<span class="muted" style="font-size:13px;padding:16px;text-align:center;">No registered users yet.</span>'}
           </div>
-        </div>
+      </div>
 
-        <!-- Card B: Role Permissions Matrix -->
-        <div class="card" style="grid-column: 1 / -1;margin-bottom:0;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
-            <div>
-              <h4 style="margin:0;font-size:14px;">🛡️ Role Permissions Matrix</h4>
-              <p class="hint" style="margin:2px 0 0;font-size:12px;">Role choose karein aur uske liye allowed pages aur operational rights customize karein:</p>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;">
-              <span style="font-size:12px;color:var(--muted);font-weight:600;">Customizing Role:</span>
-              <select id="perm-role-select" style="font-weight:600;font-size:12px;padding:4px 10px;">
+      <!-- Sub-tab 2: Role Permissions (Compact 2-column grid) -->
+      <div data-roles-pane="perms" ${ui.rolesSubTab === 'perms' ? '' : 'hidden'}>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:10px;background:var(--panel2);padding:10px 14px;border-radius:10px;border:1px solid var(--line);">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <span style="font-size:12px;color:var(--muted);font-weight:600;">Role:</span>
+              <select id="perm-role-select" style="font-weight:600;font-size:12.5px;padding:5px 10px;">
                 <option value="employee" ${selectedPermRole === 'employee' ? 'selected' : ''}>👤 Employee (Self-Service)</option>
                 <option value="hr" ${selectedPermRole === 'hr' ? 'selected' : ''}>👤 HR Team</option>
                 <option value="viewer" ${selectedPermRole === 'viewer' ? 'selected' : ''}>👁️ Read-Only Viewer</option>
                 <option value="finance" ${selectedPermRole === 'finance' ? 'selected' : ''}>💼 Finance / Auditor</option>
                 <option value="it_admin" ${selectedPermRole === 'it_admin' ? 'selected' : ''}>👑 IT Admin (Full Access)</option>
               </select>
-              <button class="btn sm" data-act="reset-role-perms" data-role="${esc(selectedPermRole)}" title="Reset this role to default permissions">↺ Reset Defaults</button>
+              <button class="btn sm" data-act="reset-role-perms" data-role="${esc(selectedPermRole)}" title="Reset to defaults">↺ Reset</button>
             </div>
+            ${!isSelectedAdmin ? `<button class="btn primary sm" data-act="save-role-perms-btn" data-role="${esc(selectedPermRole)}" style="font-weight:700;padding:6px 16px;">💾 Save ${DEFAULT_ROLE_PERMS[selectedPermRole]?.name || selectedPermRole}</button>` : ''}
           </div>
 
           ${isSelectedAdmin ? `
-            <div style="background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.3);padding:12px 14px;border-radius:8px;margin-bottom:12px;font-size:12px;color:#86efac;">
-              👑 <b>IT Admin Role</b> ke paas system ke sabhi modules, settings, aur operational rights ka full access rehta hai taaki admin kabhi lock out na ho sake.
+            <div style="background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.3);padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:12px;color:#86efac;">
+              👑 <b>IT Admin Role</b> ke paas sabhi modules aur rights ka full access rehta hai.
             </div>
           ` : ''}
 
-          <form id="perm-matrix-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;background:var(--panel2);padding:16px;border-radius:8px;border:1px solid var(--line);">
-            <!-- Column 1: Allowed Pages -->
-            <div>
-              <h4 style="margin:0 0 10px;font-size:13px;color:var(--text);border-bottom:1px solid var(--line);padding-bottom:6px;display:flex;align-items:center;justify-content:space-between;">
-                <span>📑 Visible Pages in Navbar</span>
-                <span style="font-size:11px;color:var(--muted)">${(rolePerm.pages || []).length} / ${ALL_PAGES_META.length} Active</span>
-              </h4>
-              <div style="display:flex;flex-direction:column;gap:8px;">
+          <form id="perm-matrix-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;">
+            <div style="background:var(--panel2);padding:12px 14px;border-radius:10px;border:1px solid var(--line);">
+              <div style="font-size:12.5px;font-weight:700;color:var(--text);margin-bottom:8px;display:flex;justify-content:space-between;">
+                <span>📑 Visible Pages</span>
+                <span class="muted" style="font-size:11px;">${(rolePerm.pages || []).length}/${ALL_PAGES_META.length}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px;">
                 ${ALL_PAGES_META.map(p => {
                   const checked = isSelectedAdmin || (rolePerm.pages && rolePerm.pages.includes(p.k));
-                  return `<label class="perm-item">
+                  return `<label title="${esc(p.desc)}" style="display:flex;align-items:center;gap:7px;padding:6px 9px;background:var(--panel);border:1px solid var(--line);border-radius:7px;cursor:pointer;font-size:12px;">
                     <input type="checkbox" name="page_${p.k}" ${checked ? 'checked' : ''} ${isSelectedAdmin ? 'disabled' : ''}>
-                    <div>
-                      <span class="p-title">${p.l}</span>
-                      <span class="p-desc">${p.desc}</span>
-                    </div>
+                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.l}</span>
                   </label>`;
                 }).join('')}
               </div>
             </div>
 
-            <!-- Column 2: Operational Rights -->
-            <div>
-              <h4 style="margin:0 0 10px;font-size:13px;color:var(--text);border-bottom:1px solid var(--line);padding-bottom:6px;display:flex;align-items:center;justify-content:space-between;">
-                <span>⚡ Operational Capabilities &amp; Rights</span>
-                <span style="font-size:11px;color:var(--muted)">Action Level</span>
-              </h4>
-              <div style="display:flex;flex-direction:column;gap:8px;">
+            <div style="background:var(--panel2);padding:12px 14px;border-radius:10px;border:1px solid var(--line);">
+              <div style="font-size:12.5px;font-weight:700;color:var(--text);margin-bottom:8px;">⚡ Allowed Actions</div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:6px;">
                 ${ALL_ACTIONS_META.map(a => {
                   const checked = isSelectedAdmin || (rolePerm.actions && rolePerm.actions[a.k]);
-                  return `<label class="perm-item">
+                  return `<label title="${esc(a.desc)}" style="display:flex;align-items:center;gap:7px;padding:6px 9px;background:var(--panel);border:1px solid var(--line);border-radius:7px;cursor:pointer;font-size:12px;">
                     <input type="checkbox" name="act_${a.k}" ${checked ? 'checked' : ''} ${isSelectedAdmin ? 'disabled' : ''}>
-                    <div>
-                      <span class="p-title">${a.l}</span>
-                      <span class="p-desc">${a.desc}</span>
-                    </div>
+                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${a.l}</span>
                   </label>`;
                 }).join('')}
               </div>
             </div>
           </form>
-
-          ${!isSelectedAdmin ? `
-          <div style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-            <span class="hint" style="font-size:12px;">Changes save karte hi ${DEFAULT_ROLE_PERMS[selectedPermRole]?.name || selectedPermRole} users par turant live apply ho jayenge.</span>
-            <button class="btn primary" data-act="save-role-perms-btn" data-role="${esc(selectedPermRole)}">💾 Save ${DEFAULT_ROLE_PERMS[selectedPermRole]?.name || selectedPermRole} Permissions</button>
-          </div>` : ''}
-        </div>
       </div>
     </div>
   </section>
@@ -6860,6 +6819,16 @@ function bindGlobal() {
       if (inp && !em) {
         inp.focus();
         toast('Is employee ka Work Email enter karein aur Invite bhejein', 'info');
+      }
+      return;
+    }
+    const subTabBtn = e.target.closest('[data-roles-subtab]');
+    if (subTabBtn) {
+      const sub = subTabBtn.dataset.rolesSubtab;
+      if (sub) {
+        ui.rolesSubTab = sub;
+        $$('[data-roles-subtab]').forEach(b => b.classList.toggle('primary', b.dataset.rolesSubtab === sub));
+        $$('[data-roles-pane]').forEach(p => { p.hidden = p.dataset.rolesPane !== sub; });
       }
       return;
     }
