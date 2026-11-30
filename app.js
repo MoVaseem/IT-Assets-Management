@@ -50,7 +50,8 @@ const tidySize = s => norm(s).replace(/(\d)\s*(gb|tb|mb)\b/ig, (_, d, u) => `${d
 const matchQ = (hay, q) => { const t = low(q).split(' ').filter(Boolean); return t.every(x => hay.includes(x)); };
 const initials = n => norm(n).split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '?';
 const natCmp = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' });
-const uniqSorted = arr => [...new Set((arr || []).map(norm).filter(Boolean))].sort(natCmp);
+const isPlaceholderDash = v => /^[-–—\s]+$/.test(String(v || ''));
+const uniqSorted = arr => [...new Set((arr || []).map(norm).filter(v => v && !isPlaceholderDash(v)))].sort(natCmp);
 
 function readImageFile(file, maxDim = 256) {
   return new Promise((resolve, reject) => {
@@ -7610,7 +7611,10 @@ function applyTheme() {
 function cleanCorruptedDataLocations() {
   db.settings.locations = sanitizeLocations(db.settings.locations);
   if (!Array.isArray(db.settings.departments)) db.settings.departments = [...DEFAULT_DEPARTMENTS];
+  db.settings.departments = db.settings.departments.filter(d => norm(d) && !isPlaceholderDash(d));
   if (!Array.isArray(db.settings.companies)) db.settings.companies = [...DEFAULT_COMPANIES];
+  db.settings.companies = db.settings.companies.filter(c => norm(c) && !isPlaceholderDash(c));
+  if (Array.isArray(db.settings.locations)) db.settings.locations = db.settings.locations.filter(l => norm(l) && !isPlaceholderDash(l));
   if (!Array.isArray(db.settings.assetTypes)) db.settings.assetTypes = [...ASSET_TYPES];
   if (!Array.isArray(db.settings.customEmpFields)) db.settings.customEmpFields = [];
   if (!Array.isArray(db.settings.customAssetFields)) db.settings.customAssetFields = [];
@@ -7638,7 +7642,8 @@ function cleanCorruptedDataLocations() {
     return loc;
   };
   (db.employees || []).forEach(e => {
-    if (e.location) e.location = fix(e.location);
+    if (e.location) e.location = isPlaceholderDash(e.location) ? '' : fix(e.location);
+    if (e.department && isPlaceholderDash(e.department)) e.department = '';
     if (e.notes && e.notes.includes('<!--CF:')) {
       const m = e.notes.match(/<!--CF:(.*?)-->/);
       if (m) {
@@ -7648,7 +7653,8 @@ function cleanCorruptedDataLocations() {
     }
   });
   (db.assets || []).forEach(a => {
-    if (a.location) a.location = fix(a.location);
+    if (a.location) a.location = isPlaceholderDash(a.location) ? '' : fix(a.location);
+    if (a.department && isPlaceholderDash(a.department)) a.department = '';
     if (a.remarks && a.remarks.includes('<!--CF:')) {
       const m = a.remarks.match(/<!--CF:(.*?)-->/);
       if (m) {
