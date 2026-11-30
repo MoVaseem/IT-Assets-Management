@@ -1539,6 +1539,172 @@ function openInviteUserModal() {
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.5)';
     setTimeout(() => { el.style.boxShadow = ''; }, 1500);
+    renderProvisionSuggest(el.value || '');
+  }
+}
+
+function getAllProvisionCandidates() {
+  const overrides = db.settings?.userRoleOverrides || {};
+  const known = db.settings?.knownUsers || [];
+  const byEmail = new Map();
+  const list = [];
+
+  for (const e of (db.employees || [])) {
+    const em = norm(e.email || '').toLowerCase();
+    const role = em ? (overrides[em] || (isSuperAdminEmail(em) ? 'it_admin' : '')) : '';
+    const item = {
+      empId: e.id,
+      name: e.name || '',
+      email: em,
+      empCode: e.empCode || '',
+      phone: e.phone || e.contact || '',
+      department: e.department || '',
+      location: e.location || '',
+      designation: e.designation || '',
+      role,
+      inEmpDir: true
+    };
+    if (em) byEmail.set(em, item);
+    list.push(item);
+  }
+
+  for (const emRaw of [...Object.keys(overrides), ...known]) {
+    const em = norm(emRaw || '').toLowerCase();
+    if (!em || byEmail.has(em)) continue;
+    const role = overrides[em] || (isSuperAdminEmail(em) ? 'it_admin' : '');
+    const fallbackName = em.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    const item = {
+      empId: '',
+      name: fallbackName,
+      email: em,
+      empCode: '',
+      phone: '',
+      department: '',
+      location: '',
+      designation: '',
+      role,
+      inEmpDir: false
+    };
+    byEmail.set(em, item);
+    list.push(item);
+  }
+
+  return list;
+}
+
+function renderProvisionSuggest(query = '') {
+  const box = $('#assign-role-suggest');
+  if (!box) return;
+  const q = norm(query).toLowerCase();
+  const all = getAllProvisionCandidates();
+
+  let hits = all;
+  if (q) {
+    hits = all.filter(u => {
+      const hay = low(`${u.name} ${u.email} ${u.empCode} ${u.phone} ${u.department} ${u.location} ${u.designation}`);
+      return matchQ(hay, q);
+    });
+  } else {
+    // Show authorized users first, then active employees
+    hits = [...all].sort((a, b) => (b.role ? 1 : 0) - (a.role ? 1 : 0));
+  }
+
+  hits = hits.slice(0, 20);
+  if (!hits.length) {
+    box.innerHTML = `<div style="padding:10px 12px;font-size:12px;color:var(--muted);">No matching user found. Aap new email type karke niche unki details add aur invite kar sakte hain.</div>`;
+    box.hidden = false;
+    return;
+  }
+
+  box.innerHTML = hits.map(u => {
+    const rMeta = u.role ? (DEFAULT_ROLE_PERMS[u.role] || { name: u.role, icon: '👤', badgeCls: 'role-emp' }) : null;
+    const sub = [u.email || '(No email)', u.department, u.location, u.phone ? '📱 ' + u.phone : ''].filter(Boolean).join(' · ');
+    return `
+      <div class="sr-item" data-prov-pick="1" data-email="${esc(u.email)}" data-emp-id="${esc(u.empId)}" style="cursor:pointer;padding:8px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:12.5px;font-weight:700;color:var(--text);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span>${esc(u.name || u.email)}</span>
+            ${u.empCode ? `<span class="muted mono" style="font-size:11px;">(${esc(u.empCode)})</span>` : ''}
+            ${u.designation ? `<span class="muted" style="font-size:11px;font-weight:400;">· ${esc(u.designation)}</span>` : ''}
+          </div>
+          <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(sub)}</div>
+        </div>
+        ${rMeta
+          ? `<span class="user-role-badge ${rMeta.badgeCls}" style="font-size:10px;padding:2px 8px;white-space:nowrap;">${rMeta.icon} ${esc(rMeta.name)}</span>`
+          : `<span class="badge" style="font-size:10px;padding:2px 8px;white-space:nowrap;">🆕 Invite</span>`}
+      </div>`;
+  }).join('');
+  box.hidden = false;
+}
+
+function populateProvisionDetails(emailRaw = '', empId = '') {
+  const box = $('#assign-user-details-box');
+  if (!box) return;
+  const email = norm(emailRaw).toLowerCase();
+
+  let emp = null;
+  if (empId) emp = (db.employees || []).find(e => e.id === empId);
+  if (!emp && email) emp = (db.employees || []).find(e => (e.email || '').toLowerCase().trim() === email);
+
+  if (!email && !emp) {
+    box.hidden = true;
+    return;
+  }
+
+  box.hidden = false;
+  const statusEl = $('#assign-user-details-status');
+  const assetsEl = $('#assign-user-assets-pill');
+  const nameInp = $('#assign-user-name');
+  const codeInp = $('#assign-user-code');
+  const phoneInp = $('#assign-user-phone');
+  const desigInp = $('#assign-user-desig');
+  const deptSel = $('#assign-user-dept');
+  const locSel = $('#assign-user-loc');
+  const roleSel = $('#assign-role-select');
+
+  const overrides = db.settings?.userRoleOverrides || {};
+  const existingRole = email ? (overrides[email] || (isSuperAdminEmail(email) ? 'it_admin' : '')) : '';
+
+  if (emp) {
+    if (statusEl) {
+      statusEl.style.color = 'var(--ok, #22c55e)';
+      statusEl.textContent = existingRole
+        ? `✅ Authorized User & Employee Directory Match (Details auto-filled)`
+        : `✅ Employee Directory Match (Details auto-filled — ready to invite)`;
+    }
+    const heldAssets = assetsOf(emp);
+    if (assetsEl) {
+      assetsEl.innerHTML = heldAssets.length
+        ? `💻 <b>Issued Assets:</b> ${heldAssets.map(a => `${esc(a.tag)} (${esc(a.type)})`).join(', ')}`
+        : 'No assets assigned yet';
+    }
+    if (nameInp) nameInp.value = emp.name || '';
+    if (codeInp) codeInp.value = emp.empCode || '';
+    if (phoneInp) phoneInp.value = emp.phone || emp.contact || '';
+    if (desigInp) desigInp.value = emp.designation || '';
+    if (deptSel) deptSel.value = emp.department || '';
+    if (locSel) locSel.value = emp.location || '';
+  } else {
+    if (statusEl) {
+      statusEl.style.color = 'var(--accent)';
+      statusEl.textContent = existingRole
+        ? `👤 Authorized User — Full details add karein (Employee Directory me auto-save hongi)`
+        : `🆕 New User — Full details enter karein (Invite ke saath Employee Directory me save hongi)`;
+    }
+    if (assetsEl) assetsEl.textContent = '';
+    const fallbackName = email.includes('@') ? email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '';
+    if (nameInp) nameInp.value = fallbackName;
+    if (codeInp) codeInp.value = '';
+    if (phoneInp) phoneInp.value = '';
+    if (desigInp) desigInp.value = '';
+    if (deptSel) deptSel.value = '';
+    if (locSel) locSel.value = '';
+  }
+
+  if (existingRole && roleSel) {
+    roleSel.value = existingRole;
+    const hint = $('#assign-role-hint-badge');
+    if (hint) hint.innerHTML = getRoleHintText(existingRole);
   }
 }
 
@@ -3525,7 +3691,11 @@ function raiseTicketModal(preset = {}) {
       </label>
 
       <label><b>Contact / WhatsApp Phone *</b>
-        <input name="empPhone" value="${esc(defaultEmp?.phone || '')}" required placeholder="e.g. 9876543210" pattern="[0-9+ -]{8,15}">
+        <input name="empPhone" value="${esc(defaultEmp?.phone || defaultEmp?.contact || '')}" required placeholder="e.g. 9876543210" pattern="[0-9+ -]{8,15}">
+      </label>
+
+      <label><b>Designation</b>
+        <input name="designation" value="${esc(defaultEmp?.designation || '')}" placeholder="e.g. Software Engineer" ${isEmployeeOnly ? 'readonly' : ''}>
       </label>
 
       <label><b>Department</b>
@@ -3631,6 +3801,7 @@ function raiseTicketModal(preset = {}) {
           empEmail: norm(fd.get('empEmail')).toLowerCase(),
           empCode: norm(fd.get('empCode')),
           empPhone: norm(fd.get('empPhone')),
+          designation: norm(fd.get('designation') || defaultEmp?.designation || ''),
           department: norm(fd.get('department') || defaultEmp?.department || ''),
           location: norm(fd.get('location') || defaultEmp?.location || ''),
           category: norm(fd.get('category')),
@@ -3743,7 +3914,7 @@ function processTicketModal(ticket) {
       </div>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 12px;font-size:12px;background:var(--panel);padding:10px 12px;border-radius:8px;border:1px solid var(--line)">
-        <div><span class="muted">Requester:</span> <b>${esc(ticket.empName)}</b> ${ticket.empCode ? `(${esc(ticket.empCode)})` : ''}</div>
+        <div><span class="muted">Requester:</span> <b>${esc(ticket.empName)}</b> ${ticket.empCode ? `(${esc(ticket.empCode)})` : ''}${ticket.designation ? ` · <span class="muted">${esc(ticket.designation)}</span>` : ''}</div>
         <div><span class="muted">Email:</span> <a href="mailto:${esc(ticket.empEmail)}">${esc(ticket.empEmail)}</a></div>
         <div><span class="muted">Phone:</span> <b>${esc(ticket.empPhone || '—')}</b></div>
         <div><span class="muted">Dept / Loc:</span> ${esc([ticket.department, ticket.location].filter(Boolean).join(' · ') || '—')}</div>
@@ -5849,11 +6020,9 @@ PAGES.settings = () => {
             </div>
 
             <div class="inline" style="gap:10px;align-items:center;flex-wrap:wrap;">
-              <div style="flex:1.8;min-width:240px;">
-                <input id="assign-role-email" list="dl_quick_assign_emps" placeholder="Work Email (e.g. user@tractorjunction.com)" style="width:100%;font-size:13px;padding:9px 12px;" autocomplete="off">
-                <datalist id="dl_quick_assign_emps">
-                  ${(db.employees || []).slice(0, 300).map(e => `<option value="${esc(e.email || '')}">${esc(e.emp_id ? e.emp_id + ' - ' : '')}${esc(e.name || '')} </option>`).join('')}
-                </datalist>
+              <div style="flex:1.8;min-width:260px;position:relative;">
+                <input id="assign-role-email" placeholder="Search by Name, Work Email, Emp Code or Phone..." style="width:100%;font-size:13px;padding:9px 12px;" autocomplete="off">
+                <div id="assign-role-suggest" hidden style="position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,0.35);max-height:290px;overflow-y:auto;z-index:60;"></div>
               </div>
 
               <div style="flex:1.2;min-width:180px;">
@@ -5869,6 +6038,39 @@ PAGES.settings = () => {
               <button class="btn primary" data-act="save-user-role-btn" style="padding:9px 20px;font-size:13px;font-weight:700;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;">
                 ✉️ + Assign &amp; Send Invite
               </button>
+            </div>
+
+            <div id="assign-user-details-box" hidden style="margin-top:12px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+                <span id="assign-user-details-status" style="font-size:12px;font-weight:700;color:var(--accent);"></span>
+                <span id="assign-user-assets-pill" style="font-size:11.5px;color:var(--muted);"></span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 10px;">
+                <label style="font-size:11.5px;color:var(--muted);">Full Name
+                  <input id="assign-user-name" placeholder="e.g. Rahul Sharma" style="width:100%;font-size:12.5px;padding:6px 10px;margin-top:3px;">
+                </label>
+                <label style="font-size:11.5px;color:var(--muted);">Emp Code
+                  <input id="assign-user-code" placeholder="e.g. TJ0023" style="width:100%;font-size:12.5px;padding:6px 10px;margin-top:3px;">
+                </label>
+                <label style="font-size:11.5px;color:var(--muted);">Phone / WhatsApp
+                  <input id="assign-user-phone" placeholder="e.g. 9876543210" style="width:100%;font-size:12.5px;padding:6px 10px;margin-top:3px;">
+                </label>
+                <label style="font-size:11.5px;color:var(--muted);">Designation
+                  <input id="assign-user-desig" placeholder="e.g. Software Engineer" style="width:100%;font-size:12.5px;padding:6px 10px;margin-top:3px;">
+                </label>
+                <label style="font-size:11.5px;color:var(--muted);">Department
+                  <select id="assign-user-dept" style="width:100%;font-size:12.5px;padding:6px 8px;margin-top:3px;">
+                    <option value="">Select Department</option>
+                    ${getDepartments().map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}
+                  </select>
+                </label>
+                <label style="font-size:11.5px;color:var(--muted);">Office Location
+                  <select id="assign-user-loc" style="width:100%;font-size:12.5px;padding:6px 8px;margin-top:3px;">
+                    <option value="">Select Location</option>
+                    ${getLocations().map(l => `<option value="${esc(l)}">${esc(l)}</option>`).join('')}
+                  </select>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -5888,7 +6090,7 @@ PAGES.settings = () => {
                       <span style="font-weight:700;color:var(--text);font-size:13px;">${esc(em)}</span>
                       ${isMe ? '<span class="badge b-ok" style="font-size:10px;font-weight:700;">You (Super Admin)</span>' : ''}
                     </div>
-                    ${emp ? `<span style="font-size:11.5px;color:var(--muted);">${esc(emp.name)}${emp.department ? ' · ' + esc(emp.department) : ''}</span>` : ''}
+                    ${emp ? `<span style="font-size:11.5px;color:var(--muted);">${esc([emp.name, emp.empCode, emp.designation, emp.department, emp.location, emp.phone ? '📱 ' + emp.phone : ''].filter(Boolean).join(' · '))}</span>` : ''}
                   </div>
                 </div>
 
@@ -6645,6 +6847,41 @@ function bindGlobal() {
       return;
     }
   });
+  document.addEventListener('input', e => {
+    if (e.target && e.target.id === 'assign-role-email') {
+      renderProvisionSuggest(e.target.value);
+      const val = norm(e.target.value).toLowerCase();
+      if (EMAIL_RE.test(val) || (db.employees || []).some(emp => (emp.email || '').toLowerCase().trim() === val)) {
+        populateProvisionDetails(val);
+      }
+    }
+  });
+  document.addEventListener('focusin', e => {
+    if (e.target && e.target.id === 'assign-role-email') {
+      renderProvisionSuggest(e.target.value);
+    }
+  });
+  document.addEventListener('click', e => {
+    const pick = e.target.closest('[data-prov-pick]');
+    if (pick) {
+      const em = pick.dataset.email || '';
+      const empId = pick.dataset.empId || '';
+      const inp = $('#assign-role-email');
+      const box = $('#assign-role-suggest');
+      if (inp && em) inp.value = em;
+      if (box) box.hidden = true;
+      populateProvisionDetails(em, empId);
+      if (inp && !em) {
+        inp.focus();
+        toast('Is employee ka Work Email enter karein aur Invite bhejein', 'info');
+      }
+      return;
+    }
+    const sug = $('#assign-role-suggest');
+    if (sug && !sug.hidden && !e.target.closest('#assign-role-email') && !e.target.closest('#assign-role-suggest')) {
+      sug.hidden = true;
+    }
+  });
   document.addEventListener('toggle', e => {
     if (e.target && e.target.classList && e.target.classList.contains('settings-accordion')) {
       const panel = e.target.dataset.panel;
@@ -6900,8 +7137,52 @@ function bindGlobal() {
           return toast('⚠️ Aap apna Super IT Admin account demote nahi kar sakte.', 'warn');
         }
 
-        const emp = (db.employees || []).find(e => (e.email || '').toLowerCase() === email);
-        const name = emp ? emp.name : email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        const fName = norm($('#assign-user-name')?.value || '');
+        const fCode = normTag($('#assign-user-code')?.value || '');
+        const fPhone = norm($('#assign-user-phone')?.value || '');
+        const fDesig = norm($('#assign-user-desig')?.value || '');
+        const fDept = norm($('#assign-user-dept')?.value || '');
+        const fLoc = norm($('#assign-user-loc')?.value || '');
+
+        let emp = (db.employees || []).find(e => (e.email || '').toLowerCase().trim() === email);
+        const fallbackName = email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        const name = fName || (emp ? emp.name : fallbackName);
+
+        if (emp) {
+          let empChanged = false;
+          if (fName && emp.name !== fName) { emp.name = fName; empChanged = true; }
+          if (fCode && emp.empCode !== fCode) { emp.empCode = fCode; empChanged = true; }
+          if (fPhone && emp.phone !== fPhone) { emp.phone = fPhone; empChanged = true; }
+          if (fDesig && emp.designation !== fDesig) { emp.designation = fDesig; empChanged = true; }
+          if (fDept && emp.department !== fDept) { emp.department = fDept; empChanged = true; }
+          if (fLoc && emp.location !== fLoc) { emp.location = fLoc; empChanged = true; }
+          if (empChanged) {
+            markDirty('employees', emp);
+            indexEmp(emp);
+          }
+        } else {
+          emp = {
+            id: uid(),
+            createdAt: new Date().toISOString(),
+            empCode: fCode,
+            name,
+            email,
+            phone: fPhone,
+            designation: fDesig,
+            department: fDept,
+            location: fLoc,
+            company: (db.settings?.companies && db.settings.companies[0]) || '',
+            doj: today(),
+            status: 'Active',
+            notes: 'Added via Quick User Provisioning & Invite'
+          };
+          if (!Array.isArray(db.employees)) db.employees = [];
+          db.employees.push(emp);
+          markDirty('employees', emp);
+          indexEmp(emp);
+          log(emp.empCode || emp.name, 'Employee auto-added on Invite', `${emp.name} (${email})`, [emp.empCode, email]);
+        }
+
         const tempPass = generateTempPassword();
 
         if (!db.settings.userRoleOverrides) db.settings.userRoleOverrides = {};
@@ -6912,7 +7193,7 @@ function bindGlobal() {
         updateAuthUI();
         render();
 
-        toast(`User ${email} authorized as ${getUserRoleName(role)}! 🔐`, 'ok');
+        toast(`User ${name} (${email}) authorized as ${getUserRoleName(role)}! 🔐`, 'ok');
         showUserInviteModal(email, role, name, tempPass);
         break;
       }
