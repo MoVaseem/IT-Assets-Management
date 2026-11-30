@@ -210,7 +210,7 @@ const EMP_FIELDS = [
   { k: 'company', l: 'Company / Payroll', t: 'search', opts: () => getCompanies() }, 
   { k: 'doj', l: 'Date of Joining', t: 'date' },
   { k: 'band', l: 'Band / Grade' }, { k: 'status', l: 'Status', t: 'select', opts: EMP_STATUSES }, { k: 'exitDate', l: 'Exit Date', t: 'date' },
-  { k: 'cf_workMode', l: 'Work Type', t: 'select', opts: ['Office', 'Field (All India)'] },
+  { k: 'cf_workMode', l: 'Work Type', t: 'search', opts: ['Office', 'Field (All India)'] },
   { k: 'cf_fieldRegion', l: 'Field Region / State (All India)' },
   { k: 'notes', l: 'Notes', t: 'textarea', full: true },
 ];
