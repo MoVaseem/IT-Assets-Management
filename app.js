@@ -233,23 +233,23 @@ function isFieldAsset(a) {
 const ASSET_FIELDS = [
   { title: 'Device' },
   { k: 'tag', l: 'Asset Tag', req: true, suggest: true }, 
-  { k: 'type', l: 'Type', t: 'select', opts: () => getAssetTypes() }, 
+  { k: 'type', l: 'Type', t: 'search', opts: () => getAssetTypes() }, 
   { k: 'status', l: 'Status', t: 'select', opts: STATUSES },
-  { k: 'make', l: 'Make / Brand', list: 'make' }, { k: 'model', l: 'Model' }, { k: 'serialNo', l: 'Serial No' },
-  { k: 'hostname', l: 'Hostname' }, { k: 'processor', l: 'Processor', list: 'processor' }, { k: 'ram', l: 'RAM' }, { k: 'storage', l: 'Storage (HDD/SSD)' },
-  { k: 'os', l: 'OS', list: 'os' }, { k: 'osLicense', l: 'OS Licence', t: 'select', opts: ['', 'Genuine', 'Not Genuine', 'Open Source', 'NA'] }, { k: 'domainJoin', l: 'Domain Join', t: 'select', opts: ['', 'Yes', 'No', 'NA'] },
+  { k: 'make', l: 'Make / Brand', t: 'search', opts: () => uniqSorted((db.assets || []).map(a => a.make)) }, { k: 'model', l: 'Model' }, { k: 'serialNo', l: 'Serial No' },
+  { k: 'hostname', l: 'Hostname' }, { k: 'processor', l: 'Processor', t: 'search', opts: () => uniqSorted((db.assets || []).map(a => a.processor)) }, { k: 'ram', l: 'RAM' }, { k: 'storage', l: 'Storage (HDD/SSD)' },
+  { k: 'os', l: 'OS', t: 'search', opts: () => uniqSorted((db.assets || []).map(a => a.os)) }, { k: 'osLicense', l: 'OS Licence', t: 'select', opts: ['', 'Genuine', 'Not Genuine', 'Open Source', 'NA'] }, { k: 'domainJoin', l: 'Domain Join', t: 'select', opts: ['', 'Yes', 'No', 'NA'] },
   { k: 'imei', l: 'IMEI (mobiles)' }, { k: 'simNumber', l: 'SIM Number(s)' }, { k: 'screenTag', l: 'Screen / Monitor Tag' },
   { k: 'accessories', l: 'Accessories given (charger, mouse…)', full: true },
   { k: 'condition', l: 'Working Condition', t: 'select', opts: ['Good', 'Fair', 'Poor', 'Dead'] }, { k: 'physical', l: 'Physical Status' }, { k: 'qsync', l: 'Backup (QSync)' },
   { title: 'Assignment' },
   { k: 'empCode', l: 'Assigned To (Emp Code)', list: 'emp' }, { k: 'holderName', l: 'Holder Name' }, { k: 'holderEmail', l: 'Holder Email' },
-  { k: 'department', l: 'Department', t: 'select', opts: () => getDepartments() }, 
-  { k: 'location', l: 'Location', t: 'select', opts: () => getLocations() }, 
+  { k: 'department', l: 'Department', t: 'search', opts: () => getDepartments() }, 
+  { k: 'location', l: 'Location', t: 'search', opts: () => getLocations() }, 
   { k: 'allocatedDate', l: 'Allocated Date', t: 'date' },
   { title: 'Purchase, Warranty & Depreciation' },
   { k: 'cost', l: 'Purchase Cost (₹)', t: 'number' }, { k: 'purchaseDate', l: 'Purchase Date', t: 'date' }, { k: 'vendor', l: 'Vendor' },
   { k: 'invoiceNo', l: 'Invoice / Bill No' }, { k: 'warrantyEnd', l: 'Warranty Ends', t: 'date' },
-  { k: 'deprecRate', l: 'Depreciation (%/yr)', t: 'number' }, { k: 'engineer', l: 'Engineer', list: 'engineer' },
+  { k: 'deprecRate', l: 'Depreciation (%/yr)', t: 'number' }, { k: 'engineer', l: 'Engineer', t: 'search', opts: () => uniqSorted([db.settings?.engineer, ...(db.assets || []).map(a => a.engineer), ...(db.maint || []).map(m => m.engineer)]) },
   { k: 'extra', l: 'Extra device / GPU' }, { k: 'remarks', l: 'Remarks', t: 'textarea', full: true },
 ];
 const SW_FIELDS = [
@@ -5437,7 +5437,7 @@ function employeeForm(e) {
 
 function assetForm(a, preset = {}) {
   const isNew = !a;
-  const rec = a ? { ...a } : { type: 'Laptop', status: 'In Stock', condition: 'Good', location: 'Noida Sec-9', engineer: db.settings.engineer, ...preset };
+  const rec = a ? { ...a } : { type: 'Laptop', status: 'In Stock', condition: 'Good', location: 'Noida Sec-9', purchaseDate: today(), engineer: db.settings.engineer, ...preset };
   const fields = getActiveFields(ASSET_FIELDS, 'asset');
   const m = modal(isNew ? 'Add Asset' : `Edit ${a.tag}`, formHTML(fields, rec) + '<div class="hint" style="margin-top:10px">Duplicate Asset Tag, Serial No, IMEI and SIM numbers are blocked. Fill “Assigned To” with an Emp Code to link the employee automatically.</div>', [{
     label: isNew ? 'Add Asset' : 'Save', cls: 'primary', onClick: async root => {
