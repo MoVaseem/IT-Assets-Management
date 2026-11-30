@@ -209,7 +209,7 @@ const EMP_FIELDS = [
   { k: 'location', l: 'Location', t: 'search', opts: () => getLocations() }, 
   { k: 'company', l: 'Company / Payroll', t: 'search', opts: () => getCompanies() }, 
   { k: 'doj', l: 'Date of Joining', t: 'date' },
-  { k: 'band', l: 'Band / Grade' }, { k: 'status', l: 'Status', t: 'select', opts: EMP_STATUSES }, { k: 'exitDate', l: 'Exit Date', t: 'date' },
+  { k: 'band', l: 'Band / Grade' }, { k: 'status', l: 'Status', t: 'select', opts: EMP_STATUSES, noEmpty: true }, { k: 'exitDate', l: 'Exit Date', t: 'date' },
   { k: 'cf_workMode', l: 'Work Type', t: 'search', opts: ['Office', 'Field (All India)'] },
   { k: 'cf_fieldRegion', l: 'Field Region / State (All India)' },
   { k: 'notes', l: 'Notes', t: 'textarea', full: true },
@@ -234,13 +234,13 @@ const ASSET_FIELDS = [
   { title: 'Device' },
   { k: 'tag', l: 'Asset Tag', req: true, suggest: true }, 
   { k: 'type', l: 'Type', t: 'search', opts: () => getAssetTypes() }, 
-  { k: 'status', l: 'Status', t: 'select', opts: STATUSES },
+  { k: 'status', l: 'Status', t: 'select', opts: STATUSES, noEmpty: true },
   { k: 'make', l: 'Make / Brand', t: 'search', opts: () => uniqSorted((db.assets || []).map(a => a.make)) }, { k: 'model', l: 'Model' }, { k: 'serialNo', l: 'Serial No' },
   { k: 'hostname', l: 'Hostname' }, { k: 'processor', l: 'Processor', t: 'search', opts: () => uniqSorted((db.assets || []).map(a => a.processor)) }, { k: 'ram', l: 'RAM' }, { k: 'storage', l: 'Storage (HDD/SSD)' },
   { k: 'os', l: 'OS', t: 'search', opts: () => uniqSorted((db.assets || []).map(a => a.os)) }, { k: 'osLicense', l: 'OS Licence', t: 'search', opts: ['Genuine', 'Not Genuine', 'Open Source', 'NA'] }, { k: 'domainJoin', l: 'Domain Join', t: 'search', opts: ['Yes', 'No', 'NA'] },
   { k: 'imei', l: 'IMEI (mobiles)' }, { k: 'simNumber', l: 'SIM Number(s)' }, { k: 'screenTag', l: 'Screen / Monitor Tag' },
   { k: 'accessories', l: 'Accessories given (charger, mouse…)', full: true },
-  { k: 'condition', l: 'Working Condition', t: 'select', opts: ['Good', 'Fair', 'Poor', 'Dead'] }, { k: 'physical', l: 'Physical Status' }, { k: 'qsync', l: 'Backup (QSync)' },
+  { k: 'condition', l: 'Working Condition', t: 'select', opts: ['Good', 'Fair', 'Poor', 'Dead'], noEmpty: true }, { k: 'physical', l: 'Physical Status' }, { k: 'qsync', l: 'Backup (QSync)' },
   { title: 'Purchase, Warranty & Depreciation' },
   { k: 'cost', l: 'Purchase Cost (₹)', t: 'number' }, { k: 'purchaseDate', l: 'Purchase Date', t: 'date' }, { k: 'vendor', l: 'Vendor' },
   { k: 'invoiceNo', l: 'Invoice / Bill No' }, { k: 'warrantyEnd', l: 'Warranty Ends', t: 'date' },
@@ -2963,7 +2963,7 @@ function formHTML(fields, rec) {
       } else if (f.k === 'type') {
         extraOpt = `<option value="__new_type__">➕ Add new asset type...</option>`;
       }
-      const emptyOpt = (!hasEmpty) ? `<option value="">— Select ${esc(f.l)} —</option>` : '';
+      const emptyOpt = (!hasEmpty && !f.noEmpty) ? `<option value="">— Select ${esc(f.l)} —</option>` : '';
       input = `<select name="${f.k}" data-smart-select="${f.k}" ${f.k === 'location' ? 'data-location-select' : ''}>`
         + emptyOpt
         + opts.map(o => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o || '—')}</option>`).join('')
