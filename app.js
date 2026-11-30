@@ -105,9 +105,9 @@ function renderBrand() {
 
 
 // ---------------- constants ----------------
-const ASSET_TYPES = ['Laptop', 'Desktop', 'Monitor', 'Mobile', 'SIM', 'Tablet', 'Mouse', 'Keyboard', 'Headphone', 'Camera', 'Lens', 'Drone', 'Gimbal', 'Mic', 'Storage', 'Network', 'Printer', 'Accessory', 'Other'];
-const TYPE_ICON = { Laptop: '💻', Desktop: '🖥️', Monitor: '📺', Mobile: '📱', SIM: '📶', Tablet: '📲', Mouse: '🖱️', Keyboard: '⌨️', Headphone: '🎧', Camera: '📷', Lens: '🔭', Drone: '🛸', Gimbal: '🎥', Mic: '🎙️', Storage: '💾', Network: '🌐', Printer: '🖨️', Accessory: '🔌', Other: '📦' };
-const TYPE_PREFIX = { Laptop: 'LAP', Desktop: 'CPU', Monitor: 'SCR', Mobile: 'MOB', SIM: 'SIM', Tablet: 'TAB', Mouse: 'MOU', Keyboard: 'KBD', Headphone: 'HPH', Camera: 'CAM', Lens: 'LNS', Drone: 'DRN', Gimbal: 'GMB', Mic: 'MIC', Storage: 'STG', Network: 'NET', Printer: 'PRN', Accessory: 'ACC', Other: 'OTH' };
+const ASSET_TYPES = ['Laptop', 'Desktop', 'Monitor', 'Mobile', 'SIM', 'Tablet', 'Mouse', 'Keyboard', 'Headphone', 'Camera', 'Lens', 'Drone', 'Gimbal', 'Mic', 'Storage', 'HDD', 'RAM', 'Motherboard', 'Network', 'Printer', 'Accessory', 'Other'];
+const TYPE_ICON = { Laptop: '💻', Desktop: '🖥️', Monitor: '📺', Mobile: '📱', SIM: '📶', Tablet: '📲', Mouse: '🖱️', Keyboard: '⌨️', Headphone: '🎧', Camera: '📷', Lens: '🔭', Drone: '🛸', Gimbal: '🎥', Mic: '🎙️', Storage: '💾', HDD: '💿', RAM: '🎛️', Motherboard: '🧩', Network: '🌐', Printer: '🖨️', Accessory: '🔌', Other: '📦' };
+const TYPE_PREFIX = { Laptop: 'LAP', Desktop: 'CPU', Monitor: 'SCR', Mobile: 'MOB', SIM: 'SIM', Tablet: 'TAB', Mouse: 'MOU', Keyboard: 'KBD', Headphone: 'HPH', Camera: 'CAM', Lens: 'LNS', Drone: 'DRN', Gimbal: 'GMB', Mic: 'MIC', Storage: 'STG', HDD: 'HDD', RAM: 'RAM', Motherboard: 'MBD', Network: 'NET', Printer: 'PRN', Accessory: 'ACC', Other: 'OTH' };
 const STATUSES = ['In Use', 'In Stock', 'Under Repair', 'Lost', 'Scrapped'];
 const STATUS_CLS = { 'In Use': 'b-acc', 'In Stock': 'b-ok', 'Under Repair': 'b-warn', 'Lost': 'b-err', 'Scrapped': '' };
 const EMP_STATUSES = ['Active', 'Notice Period', 'Exited', 'Blocked'];
@@ -3047,17 +3047,13 @@ function renderNavSub(p) {
       + (depts.length ? `<div class="sub-body">${list(depts, 'dept')}</div>` : '');
   } else {
     const A = db.assets;
-    const types = countBy(A, a => a.type, 40);
-    const stat = STATUSES.map(s => [s, A.filter(a => a.status === s).length]);
-    const depts = byName(countBy(A.filter(a => norm((holderOf(a) || a).department)), a => norm((holderOf(a) || a).department), 80));
-    const makes = byName(countBy(A.filter(a => norm(a.make)), a => norm(a.make).toUpperCase(), 40));
-    const oss = byName(countBy(A.filter(a => a.os), a => osFamily(a.os), 20));
+    const typeCounts = new Map(countBy(A, a => a.type, 60));
+    const allTypes = uniqSorted([...getAssetTypes(), ...typeCounts.keys()]);
+    const types = allTypes
+      .map(t => [t, typeCounts.get(t) || 0])
+      .filter(([t, n]) => n > 0 || ['Laptop', 'Desktop', 'Mobile', 'HDD', 'RAM', 'Motherboard', 'Monitor', 'Mouse', 'Keyboard', 'Storage', 'SIM', 'Accessory'].includes(t));
     html = allItem('All assets', ['q', 'type', 'status', 'dept', 'make', 'os'], A.length)
-      + group('type', 'Type') + body('type', types.map(([t, n]) => item((TYPE_ICON[t] || '') + ' ' + t, 'type', t, n)).join(''))
-      + group('status', 'Status') + body('status', list(stat, 'status'))
-      + group('dept', 'Department') + body('dept', list(depts, 'dept'))
-      + group('make', 'Make') + body('make', list(makes, 'make'))
-      + group('os', 'OS') + body('os', list(oss, 'os'));
+      + (types.length ? `<div class="sub-body">${types.map(([t, n]) => item((TYPE_ICON[t] || '📦') + ' ' + t, 'type', t, n)).join('')}</div>` : '');
   }
   link.insertAdjacentHTML('afterend', `<div class="nav-sub">${html}</div>`);
 }
