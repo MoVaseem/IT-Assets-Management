@@ -237,7 +237,7 @@ const ASSET_FIELDS = [
   { k: 'status', l: 'Status', t: 'select', opts: STATUSES },
   { k: 'make', l: 'Make / Brand', t: 'search', opts: () => uniqSorted((db.assets || []).map(a => a.make)) }, { k: 'model', l: 'Model' }, { k: 'serialNo', l: 'Serial No' },
   { k: 'hostname', l: 'Hostname' }, { k: 'processor', l: 'Processor', t: 'search', opts: () => uniqSorted((db.assets || []).map(a => a.processor)) }, { k: 'ram', l: 'RAM' }, { k: 'storage', l: 'Storage (HDD/SSD)' },
-  { k: 'os', l: 'OS', t: 'search', opts: () => uniqSorted((db.assets || []).map(a => a.os)) }, { k: 'osLicense', l: 'OS Licence', t: 'select', opts: ['', 'Genuine', 'Not Genuine', 'Open Source', 'NA'] }, { k: 'domainJoin', l: 'Domain Join', t: 'select', opts: ['', 'Yes', 'No', 'NA'] },
+  { k: 'os', l: 'OS', t: 'search', opts: () => uniqSorted((db.assets || []).map(a => a.os)) }, { k: 'osLicense', l: 'OS Licence', t: 'search', opts: ['Genuine', 'Not Genuine', 'Open Source', 'NA'] }, { k: 'domainJoin', l: 'Domain Join', t: 'search', opts: ['Yes', 'No', 'NA'] },
   { k: 'imei', l: 'IMEI (mobiles)' }, { k: 'simNumber', l: 'SIM Number(s)' }, { k: 'screenTag', l: 'Screen / Monitor Tag' },
   { k: 'accessories', l: 'Accessories given (charger, mouse…)', full: true },
   { k: 'condition', l: 'Working Condition', t: 'select', opts: ['Good', 'Fair', 'Poor', 'Dead'] }, { k: 'physical', l: 'Physical Status' }, { k: 'qsync', l: 'Backup (QSync)' },
