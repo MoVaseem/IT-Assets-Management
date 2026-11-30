@@ -205,9 +205,9 @@ function getActiveFields(baseFields, target) {
 const EMP_FIELDS = [
   { k: 'empCode', l: 'Emp Code' }, { k: 'name', l: 'Full Name', req: true }, { k: 'email', l: 'Email', t: 'email' },
   { k: 'phone', l: 'Mobile Number' }, { k: 'designation', l: 'Designation', list: 'designation' }, 
-  { k: 'department', l: 'Department', t: 'select', opts: () => getDepartments() },
-  { k: 'location', l: 'Location', t: 'select', opts: () => getLocations() }, 
-  { k: 'company', l: 'Company / Payroll', t: 'select', opts: () => getCompanies() }, 
+  { k: 'department', l: 'Department', t: 'search', opts: () => getDepartments() },
+  { k: 'location', l: 'Location', t: 'search', opts: () => getLocations() }, 
+  { k: 'company', l: 'Company / Payroll', t: 'search', opts: () => getCompanies() }, 
   { k: 'doj', l: 'Date of Joining', t: 'date' },
   { k: 'band', l: 'Band / Grade' }, { k: 'status', l: 'Status', t: 'select', opts: EMP_STATUSES }, { k: 'exitDate', l: 'Exit Date', t: 'date' },
   { k: 'cf_workMode', l: 'Work Type', t: 'select', opts: ['Office', 'Field (All India)'] },
@@ -1611,6 +1611,22 @@ function getAllProvisionCandidates() {
   return list;
 }
 
+function renderFormSearchDrop(inp, filterByText) {
+  const wrap = inp?.closest('.form-search-wrap');
+  const drop = wrap?.querySelector('.form-search-drop');
+  if (!drop) return;
+  let all = [];
+  try { all = JSON.parse(inp.dataset.opts || '[]'); } catch (_) {}
+  const q = filterByText ? norm(inp.value).toLowerCase() : '';
+  const hits = q ? all.filter(o => String(o).toLowerCase().includes(q)) : all;
+  let html = hits.map(o => `<div class="sr-item" data-fs-pick="${esc(o)}" style="cursor:pointer;padding:7px 10px;font-size:12.5px;border-bottom:1px solid var(--line);color:var(--text);">${esc(o)}</div>`).join('');
+  if (q && !all.some(o => String(o).toLowerCase() === q)) {
+    html += `<div class="sr-item" data-fs-pick="${esc(norm(inp.value))}" style="cursor:pointer;padding:7px 10px;font-size:12px;color:var(--accent);font-weight:600;">➕ Use "${esc(norm(inp.value))}"</div>`;
+  }
+  drop.innerHTML = html || `<div style="padding:8px 10px;font-size:12px;color:var(--muted);">No options</div>`;
+  drop.hidden = false;
+}
+
 function renderEmpITSuggest(query = '') {
   const box = $('#emp-it-suggest');
   if (!box) return;
@@ -2960,6 +2976,14 @@ function formHTML(fields, rec) {
         + extraOpt
         + `</select>`;
     }
+    else if (f.t === 'search') {
+      const rawOpts = typeof f.opts === 'function' ? f.opts() : (f.opts || []);
+      const optsJson = esc(JSON.stringify(rawOpts));
+      input = `<div class="form-search-wrap" style="position:relative;">
+        <input name="${f.k}" type="text" value="${esc(v)}" placeholder="Search ${esc(f.l)}..." data-form-search="${f.k}" data-opts='${optsJson}' autocomplete="off" style="width:100%;">
+        <div class="form-search-drop" hidden style="position:absolute;left:0;right:0;top:100%;margin-top:3px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 28px rgba(0,0,0,0.4);max-height:210px;overflow-y:auto;z-index:120;"></div>
+      </div>`;
+    }
     else if (f.t === 'textarea') input = `<textarea name="${f.k}" rows="2">${esc(v)}</textarea>`;
     else {
       const type = f.t === 'date' ? (v && !isISO(v) ? 'text' : 'date') : (f.t || 'text');
@@ -2972,13 +2996,13 @@ function formHTML(fields, rec) {
 function readForm(root) { const o = {}; $$('[name]', root).forEach(el => { o[el.name] = el.type === 'checkbox' ? el.checked : norm(el.value); }); return o; }
 
 function refreshDatalists() {
-  const uniq = arr => [...new Set(arr.map(norm).filter(Boolean))].sort(natCmp);
+  const uniq = uniqSorted;
   const opt = arr => arr.map(v => `<option value="${esc(v)}">`).join('');
   const lists = {
-    department: uniq([...db.employees.map(e => e.department), ...db.assets.map(a => a.department)]),
+    department: getDepartments(),
     designation: uniq(db.employees.map(e => e.designation)),
     location: getLocations(),
-    company: uniq(['FarmJunction', 'AgroWheels', 'Dhanrise', 'Yellowtork', 'FinJ', ...db.employees.map(e => e.company)]),
+    company: getCompanies(),
     make: uniq(db.assets.map(a => a.make)), processor: uniq(db.assets.map(a => a.processor)), os: uniq(db.assets.map(a => a.os)),
     engineer: uniq([db.settings.engineer, ...db.assets.map(a => a.engineer), ...db.maint.map(m => m.engineer)]),
     swcat: uniq(['Design', 'Development', 'Office', 'Finance', 'Communication', 'Utility', 'OS', ...db.software.map(s => s.category)]),
@@ -5359,7 +5383,7 @@ function returnAsset(a, { condition, note, status = 'In Stock' } = {}) {
 }
 
 function employeeForm(e) {
-  const isNew = !e; const rec = e ? { ...e } : { status: 'Active', company: '' };
+  const isNew = !e; const rec = e ? { ...e } : { status: 'Active', company: '', doj: today(), cf_workMode: 'Office' };
   const fields = getActiveFields(EMP_FIELDS, 'employee');
   const m = modal(isNew ? 'Add Employee' : `Edit ${e.name}`, formHTML(fields, rec) + '<div class="hint" style="margin-top:10px">Duplicate Emp Code or Email is blocked automatically. Passwords are intentionally not stored.</div>', [{
     label: isNew ? 'Add Employee' : 'Save', cls: 'primary', onClick: async root => {
@@ -6831,6 +6855,8 @@ function bindGlobal() {
       }
     } else if (e.target && e.target.id === 'select-emp-it') {
       renderEmpITSuggest(e.target.value);
+    } else if (e.target && e.target.dataset && e.target.dataset.formSearch) {
+      renderFormSearchDrop(e.target, true);
     }
   });
   document.addEventListener('focusin', e => {
@@ -6838,9 +6864,23 @@ function bindGlobal() {
       renderProvisionSuggest(e.target.value);
     } else if (e.target && e.target.id === 'select-emp-it') {
       renderEmpITSuggest(e.target.value);
+    } else if (e.target && e.target.dataset && e.target.dataset.formSearch) {
+      renderFormSearchDrop(e.target, false);
     }
   });
   document.addEventListener('click', e => {
+    const fsPick = e.target.closest('[data-fs-pick]');
+    if (fsPick) {
+      const wrap = fsPick.closest('.form-search-wrap');
+      const inp = wrap?.querySelector('[data-form-search]');
+      const drop = wrap?.querySelector('.form-search-drop');
+      if (inp) inp.value = fsPick.dataset.fsPick || '';
+      if (drop) drop.hidden = true;
+      return;
+    }
+    if (!e.target.closest('.form-search-wrap')) {
+      $$('.form-search-drop').forEach(d => { d.hidden = true; });
+    }
     const itPick = e.target.closest('[data-it-pick]');
     if (itPick) {
       const inp = $('#select-emp-it');
