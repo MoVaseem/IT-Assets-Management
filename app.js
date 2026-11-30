@@ -1612,10 +1612,12 @@ function renderFormSearchDrop(inp, filterByText) {
   if (!drop) return;
   let all = [];
   try { all = JSON.parse(inp.dataset.opts || '[]'); } catch (_) {}
+  const normOpt = o => (o && typeof o === 'object') ? { val: String(o.value ?? ''), lbl: String(o.label ?? o.value ?? '') } : { val: String(o ?? ''), lbl: String(o ?? '') };
+  const items = all.map(normOpt);
   const q = filterByText ? norm(inp.value).toLowerCase() : '';
-  const hits = q ? all.filter(o => String(o).toLowerCase().includes(q)) : all;
-  let html = hits.map(o => `<div class="sr-item" data-fs-pick="${esc(o)}" style="cursor:pointer;padding:7px 10px;font-size:12.5px;border-bottom:1px solid var(--line);color:var(--text);">${esc(o)}</div>`).join('');
-  if (q && !all.some(o => String(o).toLowerCase() === q)) {
+  const hits = (q ? items.filter(o => o.lbl.toLowerCase().includes(q) || o.val.toLowerCase().includes(q)) : items).slice(0, 60);
+  let html = hits.map(o => `<div class="sr-item" data-fs-pick="${esc(o.val)}" style="cursor:pointer;padding:7px 10px;font-size:12.5px;border-bottom:1px solid var(--line);color:var(--text);">${esc(o.lbl)}</div>`).join('');
+  if (q && !items.some(o => o.val.toLowerCase() === q)) {
     html += `<div class="sr-item" data-fs-pick="${esc(norm(inp.value))}" style="cursor:pointer;padding:7px 10px;font-size:12px;color:var(--accent);font-weight:600;">➕ Use "${esc(norm(inp.value))}"</div>`;
   }
   drop.innerHTML = html || `<div style="padding:8px 10px;font-size:12px;color:var(--muted);">No options</div>`;
@@ -5618,9 +5620,14 @@ function swAssignModal({ sw, emp }) {
 function maintForm(m, presetTag) {
   const isNew = !m;
   const rec = m ? { ...m } : { type: 'RAM Upgrade', date: today(), engineer: db.settings.engineer, tag: presetTag || '' };
-  const fields = [{ k: 'type', l: 'Type', t: 'select', opts: MAINT_TYPES }, { k: 'tag', l: 'Asset Tag *', list: 'alltags' }, { k: 'date', l: 'Date', t: 'date' },
+  const fields = [
+    { k: 'type', l: 'Type', t: 'search', opts: MAINT_TYPES },
+    { k: 'tag', l: 'Asset Tag *', t: 'search', opts: () => [...db.assets].sort((a, b) => natCmp(a.tag, b.tag)).map(a => ({ value: a.tag, label: `${a.tag} · ${a.type}${hasHolder(a) ? ' · ' + holderName(a) : ''}` })) },
+    { k: 'date', l: 'Date', t: 'date' },
     { k: 'before', l: 'Before (e.g. 8 GB)' }, { k: 'added', l: 'Added / part (e.g. 8 GB DDR4)' }, { k: 'after', l: 'After (e.g. 16 GB)' },
-    { k: 'engineer', l: 'Engineer', list: 'engineer' }, { k: 'cost', l: 'Cost (₹)', t: 'number' }, { k: 'notes', l: 'Notes', t: 'textarea', full: true }];
+    { k: 'engineer', l: 'Engineer', t: 'search', opts: () => uniqSorted([db.settings?.engineer, ...(db.assets || []).map(a => a.engineer), ...(db.maint || []).map(x => x.engineer)]) },
+    { k: 'cost', l: 'Cost (₹)', t: 'number' }, { k: 'notes', l: 'Notes', t: 'textarea', full: true }
+  ];
   modal(isNew ? 'Add maintenance entry' : 'Edit maintenance entry', formHTML(fields, rec) + (isNew ? '<label style="display:block;margin-top:10px"><input type="checkbox" name="updRam" checked> For RAM / Storage upgrades, update the asset’s RAM / Storage to the “After” value</label>' : ''), [
     ...(isNew ? [] : [{ label: 'Delete', cls: 'danger', onClick: async () => { if (!(await confirmBox('Delete entry?', 'This maintenance entry will be removed.', 'Delete', 'danger'))) return false; queueDelete('maint', m.id); db.maint = db.maint.filter(x => x.id !== m.id); changed(); return true; } }]),
     {
