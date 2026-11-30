@@ -241,11 +241,6 @@ const ASSET_FIELDS = [
   { k: 'imei', l: 'IMEI (mobiles)' }, { k: 'simNumber', l: 'SIM Number(s)' }, { k: 'screenTag', l: 'Screen / Monitor Tag' },
   { k: 'accessories', l: 'Accessories given (charger, mouse…)', full: true },
   { k: 'condition', l: 'Working Condition', t: 'select', opts: ['Good', 'Fair', 'Poor', 'Dead'] }, { k: 'physical', l: 'Physical Status' }, { k: 'qsync', l: 'Backup (QSync)' },
-  { title: 'Assignment' },
-  { k: 'empCode', l: 'Assigned To (Emp Code)', list: 'emp' }, { k: 'holderName', l: 'Holder Name' }, { k: 'holderEmail', l: 'Holder Email' },
-  { k: 'department', l: 'Department', t: 'search', opts: () => getDepartments() }, 
-  { k: 'location', l: 'Location', t: 'search', opts: () => getLocations() }, 
-  { k: 'allocatedDate', l: 'Allocated Date', t: 'date' },
   { title: 'Purchase, Warranty & Depreciation' },
   { k: 'cost', l: 'Purchase Cost (₹)', t: 'number' }, { k: 'purchaseDate', l: 'Purchase Date', t: 'date' }, { k: 'vendor', l: 'Vendor' },
   { k: 'invoiceNo', l: 'Invoice / Bill No' }, { k: 'warrantyEnd', l: 'Warranty Ends', t: 'date' },
@@ -5439,9 +5434,10 @@ function assetForm(a, preset = {}) {
   const isNew = !a;
   const rec = a ? { ...a } : { type: 'Laptop', status: 'In Stock', condition: 'Good', location: 'Noida Sec-9', purchaseDate: today(), engineer: db.settings.engineer, ...preset };
   const fields = getActiveFields(ASSET_FIELDS, 'asset');
-  const m = modal(isNew ? 'Add Asset' : `Edit ${a.tag}`, formHTML(fields, rec) + '<div class="hint" style="margin-top:10px">Duplicate Asset Tag, Serial No, IMEI and SIM numbers are blocked. Fill “Assigned To” with an Emp Code to link the employee automatically.</div>', [{
+  const m = modal(isNew ? 'Add Asset' : `Edit ${a.tag}`, formHTML(fields, rec) + '<div class="hint" style="margin-top:10px">Duplicate Asset Tag, Serial No, IMEI and SIM numbers are blocked automatically.</div>', [{
     label: isNew ? 'Add Asset' : 'Save', cls: 'primary', onClick: async root => {
-      const r = readForm(root); r.tag = normTag(r.tag); r.empCode = normTag(r.empCode); r.holderEmail = low(r.holderEmail); r.ram = tidySize(r.ram); r.storage = tidySize(r.storage);
+      const r = { ...(a ? { empCode: a.empCode || '', holderName: a.holderName || '', holderEmail: a.holderEmail || '', department: a.department || '', location: a.location || '', allocatedDate: a.allocatedDate || '' } : {}), ...readForm(root) };
+      r.tag = normTag(r.tag); r.empCode = normTag(r.empCode); r.holderEmail = low(r.holderEmail); r.ram = tidySize(r.ram); r.storage = tidySize(r.storage);
       const emp = r.empCode ? IX.empCode.get(r.empCode) : null;
       if (emp) { r.holderName = r.holderName || emp.name; r.holderEmail = r.holderEmail || emp.email || ''; r.department = r.department || emp.department || ''; }
       if (hasHolder(r) && r.status === 'In Stock') r.status = 'In Use';
