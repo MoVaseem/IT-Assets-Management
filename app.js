@@ -2375,7 +2375,7 @@ async function syncFromSupabase() {
       const filters = [];
       if (myEmail) filters.push(`holderEmail.ilike.${myEmail}`);
       if (myEmpCode) filters.push(`empCode.ilike.${myEmpCode}`);
-      if (myName) filters.push(`holderName.ilike.${myName}`);
+      if (myName) filters.push(`holderName.ilike."${myName.replace(/"/g, '')}"`);
       let myAssetsData = [];
       if (filters.length) {
         const assetRes = await sbClient.from('assets').select('*').or(filters.join(',')).limit(200);
@@ -3782,6 +3782,8 @@ function raiseTicketModal(preset = {}) {
   };
 
   const initialAssets = getAssetsForEmp(defaultEmp);
+  const dropdownAssets = initialAssets.length ? initialAssets : (!isEmployeeOnly ? db.assets.slice(0, 250) : []);
+  const autoSelectTag = initialAssets.length === 1 ? initialAssets[0].tag : '';
   const attachments = [];
 
   const body = `
@@ -3849,7 +3851,7 @@ function raiseTicketModal(preset = {}) {
       <label style="grid-column:1 / -1"><b>Select Related Hardware / Laptop</b>
         <select name="assetTag" id="tck-asset-select">
           <option value="">— None / General Issue (No specific hardware) —</option>
-          ${initialAssets.map(a => `<option value="${esc(a.tag)}">💻 ${esc(a.tag)} · ${esc(a.type)} (${esc(a.make || '')} ${esc(a.model || '')} - Serial: ${esc(a.serialNo || '—')}) [Assigned to You]</option>`).join('')}
+          ${dropdownAssets.map(a => `<option value="${esc(a.tag)}" ${a.tag === autoSelectTag ? 'selected' : ''}>💻 ${esc(a.tag)} · ${esc(a.type)} (${esc(a.make || '')} ${esc(a.model || '')} - Serial: ${esc(a.serialNo || '—')})${initialAssets.length ? ' [Assigned to You]' : ''}</option>`).join('')}
         </select>
         <span class="muted" style="font-size:11px;display:block;margin-top:4px">Linking your laptop/desktop allows the IT engineer to instantly inspect hardware specs, serial number &amp; warranty.</span>
       </label>
