@@ -3041,15 +3041,10 @@ function renderNavSub(p) {
   const byName = arr => arr.sort((a, b) => natCmp(a[0], b[0]));
   let html = '';
   if (p === 'employees') {
-    const E = db.employees, cnt = fn => E.filter(fn).length;
-    const has = e => assetsOf(e).length, lap = e => assetsOf(e).some(a => ['Laptop', 'Desktop'].includes(a.type));
-    const depts = byName(countBy(E.filter(e => norm(e.department)), e => norm(e.department), 80));
-    const comps = byName(countBy(E.filter(e => norm(e.company)), e => norm(e.company), 30));
+    const E = db.employees;
+    const depts = byName(countBy(E.filter(e => norm(e.department) && !isPlaceholderDash(e.department)), e => norm(e.department), 80));
     html = allItem('All employees', ['q', 'status', 'dept', 'company', 'has'], E.length)
-      + group('status', 'Status') + body('status', EMP_STATUSES.map(s => item(s, 'status', s, cnt(e => (e.status || 'Active') === s))).join(''))
-      + group('dept', 'Department') + body('dept', list(depts, 'dept'))
-      + (comps.length ? group('company', 'Company') + body('company', list(comps, 'company')) : '')
-      + (canDo('canViewAssetsInEmp') ? (group('has', 'Assets') + body('has', item('Has assets', 'has', 'yes', cnt(has)) + item('No assets', 'has', 'no', cnt(e => !has(e))) + item('No laptop / desktop', 'has', 'nolap', cnt(e => !lap(e))))) : '');
+      + (depts.length ? `<div class="sub-body">${list(depts, 'dept')}</div>` : '');
   } else {
     const A = db.assets;
     const types = countBy(A, a => a.type, 40);
