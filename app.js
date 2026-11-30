@@ -3769,94 +3769,76 @@ function raiseTicketModal(preset = {}) {
 
   const attachments = [];
 
+  const empDisplayName = defaultEmp?.name || currentUser?.email?.split('@')[0] || '';
+  const empDisplayEmail = defaultEmp?.email || myEmail || '';
+  const empDisplayPhone = defaultEmp?.phone || defaultEmp?.contact || '';
+
   const body = `
     <form id="raise-ticket-form" class="form-grid">
-      <div style="grid-column:1 / -1;margin-bottom:4px">
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <h4 style="margin:0;font-size:14px;color:var(--text)">👤 Employee &amp; Contact Details</h4>
-          <span class="badge b-acc" style="font-size:11px">Guaranteed IT SLA</span>
+      ${isEmployeeOnly && empDisplayName ? `
+        <div style="grid-column:1 / -1;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12.5px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;">
+          <span>👤 <b>${esc(empDisplayName)}</b>${defaultEmp?.empCode ? ` (${esc(defaultEmp.empCode)})` : ''}</span>
+          ${defaultEmp?.department ? `<span class="muted">· ${esc(defaultEmp.department)}</span>` : ''}
+          ${defaultEmp?.location ? `<span class="muted">· ${esc(defaultEmp.location)}</span>` : ''}
+          <input type="hidden" name="empName" value="${esc(empDisplayName)}">
+          <input type="hidden" name="empEmail" value="${esc(empDisplayEmail)}">
+          <input type="hidden" name="empCode" value="${esc(defaultEmp?.empCode || '')}">
+          <input type="hidden" name="department" value="${esc(defaultEmp?.department || '')}">
+          <input type="hidden" name="location" value="${esc(defaultEmp?.location || '')}">
         </div>
-      </div>
+        <label style="grid-column:1 / -1"><b>Phone Number *</b>
+          <input name="empPhone" value="${esc(empDisplayPhone)}" required placeholder="10-digit mobile number" pattern="[0-9+ -]{8,15}">
+        </label>
+      ` : `
+        <label><b>Employee Name *</b>
+          <input name="empName" value="${esc(empDisplayName)}" required placeholder="Full Name">
+        </label>
+        <label><b>Work Email *</b>
+          <input name="empEmail" type="email" value="${esc(empDisplayEmail)}" required placeholder="name@tractorjunction.com">
+        </label>
+        <label><b>Phone Number *</b>
+          <input name="empPhone" value="${esc(empDisplayPhone)}" required placeholder="10-digit mobile number" pattern="[0-9+ -]{8,15}">
+        </label>
+        <label><b>Department</b>
+          <select name="department">
+            <option value="">Select Department</option>
+            ${depts.map(d => `<option value="${esc(d)}" ${defaultEmp?.department === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+          </select>
+        </label>
+      `}
 
-      <label><b>Employee Name *</b>
-        <input name="empName" value="${esc(defaultEmp?.name || (isEmployeeOnly ? currentUser?.email?.split('@')[0] : ''))}" required placeholder="Full Name" ${isEmployeeOnly ? 'readonly' : ''}>
-      </label>
-
-      <label><b>Work Email *</b>
-        <input name="empEmail" type="email" value="${esc(defaultEmp?.email || myEmail)}" required placeholder="name@tractorjunction.com" ${isEmployeeOnly ? 'readonly' : ''}>
-      </label>
-
-      <label><b>Employee Code</b>
-        <input name="empCode" value="${esc(defaultEmp?.empCode || '')}" placeholder="e.g. TJ0023" ${isEmployeeOnly ? 'readonly' : ''}>
-      </label>
-
-      <label><b>Contact / WhatsApp Phone *</b>
-        <input name="empPhone" value="${esc(defaultEmp?.phone || defaultEmp?.contact || '')}" required placeholder="e.g. 9876543210" pattern="[0-9+ -]{8,15}">
-      </label>
-
-      <label><b>Designation</b>
-        <input name="designation" value="${esc(defaultEmp?.designation || '')}" placeholder="e.g. Software Engineer" ${isEmployeeOnly ? 'readonly' : ''}>
-      </label>
-
-      <label><b>Department</b>
-        <select name="department" ${isEmployeeOnly ? 'disabled' : ''}>
-          <option value="">Select Department</option>
-          ${depts.map(d => `<option value="${esc(d)}" ${defaultEmp?.department === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
-        </select>
-      </label>
-
-      <label><b>Office Location / Branch</b>
-        <select name="location" ${isEmployeeOnly ? 'disabled' : ''}>
-          <option value="">Select Location</option>
-          ${locs.map(l => `<option value="${esc(l)}" ${defaultEmp?.location === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}
-        </select>
-      </label>
-
-      <div style="grid-column:1 / -1;margin-top:10px;margin-bottom:4px">
-        <h4 style="margin:0;font-size:14px;color:var(--text)">🛠️ Issue &amp; Hardware Details</h4>
-      </div>
-
-      <label><b>Issue Category *</b>
+      <label><b>Category *</b>
         <select name="category" required>
           ${TICKET_CATEGORIES.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
         </select>
       </label>
 
-      <label><b>Priority &amp; Guaranteed SLA *</b>
+      <label><b>Priority *</b>
         <select name="priority" id="tck-priority-select" required>
-          <option value="Critical">🔴 Critical (4 Hours SLA - Complete Work Stopper)</option>
-          <option value="High">🟠 High (8 Hours SLA / 1 Working Day)</option>
-          <option value="Medium" selected>🟡 Medium (24 Hours SLA - Standard Issue)</option>
-          <option value="Low">🟢 Low (48 Hours SLA - General Query / Request)</option>
+          <option value="Critical">🔴 Critical (4h SLA)</option>
+          <option value="High">🟠 High (8h SLA)</option>
+          <option value="Medium" selected>🟡 Medium (24h SLA)</option>
+          <option value="Low">🟢 Low (48h SLA)</option>
         </select>
       </label>
 
-      <label style="grid-column:1 / -1"><b>Issue Title / Subject *</b>
-        <input name="title" required placeholder="e.g. Laptop screen flickering and freezing randomly" maxlength="150">
+      <label style="grid-column:1 / -1"><b>Subject *</b>
+        <input name="title" required placeholder="e.g. Laptop slow / Wi-Fi issue" maxlength="150">
       </label>
 
-      <label style="grid-column:1 / -1"><b>Detailed Description of Issue *</b>
-        <textarea name="description" rows="4" required placeholder="Please describe what happens, any error message shown, and when the issue started…"></textarea>
+      <label style="grid-column:1 / -1"><b>Issue Description *</b>
+        <textarea name="description" rows="3" required placeholder="Apni problem short me likhein…"></textarea>
       </label>
 
       <div class="tck-photo-box">
-        <b style="font-size:12px;">📷 Attach Photos / Screenshots (Optional, Max 4)</b>
+        <b style="font-size:12px;">📷 Attach Photos (Optional, Max 4)</b>
         <div class="tck-photo-actions">
           <button type="button" class="btn sm" id="tck-btn-upload">📁 Upload Photo</button>
-          <button type="button" class="btn sm" id="tck-btn-camera">📷 Take Photo (Camera)</button>
-          <span class="muted" style="font-size:11px;">Laptop error screen ya damage ki photo lagayein</span>
+          <button type="button" class="btn sm" id="tck-btn-camera">📷 Camera</button>
           <input type="file" id="tck-file-upload" accept="image/*" multiple hidden>
           <input type="file" id="tck-file-camera" accept="image/*" capture="environment" hidden>
         </div>
         <div id="tck-photo-previews" class="tck-photo-grid" style="display:none;"></div>
-      </div>
-
-      <div style="grid-column:1 / -1;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:12px;">
-        <div style="display:flex;align-items:center;gap:6px">
-          <span style="font-size:16px">⏱️</span>
-          <b>SLA Commitment:</b>
-          <span id="tck-sla-guarantee" style="color:var(--accent);font-weight:600">Based on Priority [Medium], IT Team will resolve this within 24 Hours.</span>
-        </div>
       </div>
     </form>
   `;
