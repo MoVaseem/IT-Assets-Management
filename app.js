@@ -5924,13 +5924,6 @@ PAGES.settings = () => {
   ];
 
   $('#main').innerHTML = `
-  <div class="settings-acc-bar">
-    <div>
-      <h2 style="margin:0 0 4px;font-size:18px;">⚙️ System Settings &amp; Configuration</h2>
-      <span class="hint">Left side se koi bhi setting select karein — uska poora panel right side me open ho jayega.</span>
-    </div>
-  </div>
-
   <div class="settings-split">
     <div class="settings-nav-rail">
       ${navItems.map(n => `
