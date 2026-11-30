@@ -210,8 +210,17 @@ const EMP_FIELDS = [
   { k: 'company', l: 'Company / Payroll', t: 'select', opts: () => getCompanies() }, 
   { k: 'doj', l: 'Date of Joining', t: 'date' },
   { k: 'band', l: 'Band / Grade' }, { k: 'status', l: 'Status', t: 'select', opts: EMP_STATUSES }, { k: 'exitDate', l: 'Exit Date', t: 'date' },
+  { k: 'cf_workMode', l: 'Work Type', t: 'select', opts: ['Office', 'Field (All India)'] },
+  { k: 'cf_fieldRegion', l: 'Field Region / State (All India)' },
   { k: 'notes', l: 'Notes', t: 'textarea', full: true },
 ];
+
+function isFieldUser(e) {
+  if (!e) return false;
+  if (e.cf_workMode && /field/i.test(e.cf_workMode)) return true;
+  const text = `${e.department || ''} ${e.designation || ''} ${e.location || ''}`;
+  return /\bfield\b|all\s*india/i.test(text);
+}
 const ASSET_FIELDS = [
   { title: 'Device' },
   { k: 'tag', l: 'Asset Tag', req: true, suggest: true }, 
@@ -2982,7 +2991,7 @@ const resolveAsset = str => IX.tag.get(normTag(String(str).split(' — ')[0])) |
 const ui = {
   tickets: { q: '', status: '', priority: '', category: '', sla: '', assignedTo: '', sort: 'createdAt', dir: -1, page: 1, pageSize: 14 },
   assets: { q: '', type: '', status: '', dept: '', make: '', os: '', sort: 'tag', dir: 1, page: 1, pageSize: 14 },
-  employees: { q: '', dept: '', company: '', status: 'Active', has: '', sort: 'empCode', dir: 1, page: 1, pageSize: 14 },
+  employees: { q: '', dept: '', company: '', status: 'Active', has: '', field: '', sort: 'empCode', dir: 1, page: 1, pageSize: 14 },
   onboarding: { q: '', status: '', assignedTo: '', company: '', sort: 'createdAt', dir: -1, page: 1, pageSize: 14 },
   software: { q: '', lic: '', sort: 'name', dir: 1, page: 1, pageSize: 14 },
   maintenance: { q: '', type: '', sort: 'date', dir: -1, page: 1, pageSize: 14 },
@@ -3042,8 +3051,10 @@ function renderNavSub(p) {
   let html = '';
   if (p === 'employees') {
     const E = db.employees;
+    const fieldCnt = E.filter(isFieldUser).length;
     const depts = byName(countBy(E.filter(e => norm(e.department) && !isPlaceholderDash(e.department)), e => norm(e.department), 80));
-    html = allItem('All employees', ['q', 'status', 'dept', 'company', 'has'], E.length)
+    html = allItem('All employees', ['q', 'status', 'dept', 'company', 'has', 'field'], E.length)
+      + item('🚗 Field Users (All India)', 'field', 'yes', fieldCnt)
       + (depts.length ? `<div class="sub-body">${list(depts, 'dept')}</div>` : '');
   } else {
     const A = db.assets;
@@ -3243,6 +3254,7 @@ PAGES.employees = () => {
    <select data-filter="employees.status">${opts(EMP_STATUSES, st.status, 'All status')}</select>
    <select data-filter="employees.dept">${opts(uniqSorted(db.employees.map(e => norm(e.department))), st.dept, 'All departments')}</select>
    <select data-filter="employees.company">${opts(uniqSorted(db.employees.map(e => norm(e.company))), st.company, 'All companies')}</select>
+   <select data-filter="employees.field"><option value="">All Work Types</option><option value="yes" ${st.field === 'yes' ? 'selected' : ''}>🚗 Field Users (All India)</option><option value="no" ${st.field === 'no' ? 'selected' : ''}>🏢 Office Staff</option></select>
    ${canDo('canViewAssetsInEmp') ? `<select data-filter="employees.has"><option value="">Any assets</option><option value="yes" ${st.has === 'yes' ? 'selected' : ''}>Has assets</option><option value="no" ${st.has === 'no' ? 'selected' : ''}>No assets</option><option value="nolap" ${st.has === 'nolap' ? 'selected' : ''}>No laptop/desktop</option></select>` : ''}
    ${canDo('canExportCSV') ? `<button class="btn" data-act="export-emps">⬇ Export CSV</button>` : ''}
    <button class="btn" data-act="req-email" style="border-color:var(--accent);color:var(--accent);font-weight:600">✉️ Request Work Email (HR)</button>
@@ -3259,10 +3271,10 @@ const getEmpCols = () => {
 
   return [
     { k: 'empCode', l: 'Code', render: e => `<b class="mono">${esc(e.empCode || '—')}</b>` },
-    { k: 'name', l: 'Name', render: e => `<b>${esc(e.name)}</b><div class="muted">${esc(e.email || '')}</div>` },
+    { k: 'name', l: 'Name', render: e => `<b>${esc(e.name)}</b> ${isFieldUser(e) ? '<span class="badge b-acc" style="font-size:10px;padding:1px 6px;">🚗 Field</span>' : ''}<div class="muted">${esc([e.email, e.phone].filter(Boolean).join(' · '))}</div>` },
     { k: 'designation', l: 'Designation' },
     { k: 'department', l: 'Department' },
-    { k: 'location', l: 'Location' },
+    { k: 'location', l: st && st.field === 'yes' ? 'Region / Location' : 'Location', render: e => esc(e.cf_fieldRegion ? `${e.cf_fieldRegion}${e.location ? ' (' + e.location + ')' : ''}` : (e.location || '—')) },
     { k: 'company', l: 'Company' },
     {
       k: 'date',
@@ -3298,6 +3310,8 @@ function filteredEmps() {
     if (st.status && (e.status || 'Active') !== st.status) return false;
     if (st.dept && norm(e.department) !== st.dept) return false;
     if (st.company && norm(e.company) !== st.company) return false;
+    if (st.field === 'yes' && !isFieldUser(e)) return false;
+    if (st.field === 'no' && isFieldUser(e)) return false;
     const as = assetsOf(e);
     if (canDo('canViewAssetsInEmp')) {
       if (st.has === 'yes' && !as.length) return false; if (st.has === 'no' && as.length) return false;
