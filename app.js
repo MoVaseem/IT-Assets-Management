@@ -282,7 +282,7 @@ const DEFAULT_ROLE_PERMS = {
       canAssignTicket: false,
       canResolveTicket: false,
       canAddEditEmp: false,
-      canViewAssetsInEmp: true,
+      canViewAssetsInEmp: false,
       canAddEditAsset: false,
       canAssignAsset: false,
       canDelete: false,
@@ -566,7 +566,17 @@ function updateEmailTaskBadge() {
   }
 }
 function updateTicketBadge() {
-  const tickets = db.tickets || [];
+  let tickets = db.tickets || [];
+  if (currentUser && !canDo('canViewAllTickets') && !isITAdmin()) {
+    const myEmail = (currentUser.email || '').toLowerCase().trim();
+    const myEmp = (db.employees || []).find(e => (e.email || '').toLowerCase().trim() === myEmail);
+    const myEmpCode = myEmp ? myEmp.empCode : '';
+    tickets = tickets.filter(t => {
+      const tEmail = (t.empEmail || '').toLowerCase().trim();
+      const tCode = t.empCode || '';
+      return (tEmail && tEmail === myEmail) || (myEmpCode && tCode === myEmpCode);
+    });
+  }
   const activeTickets = tickets.filter(t => t.status === 'Open' || t.status === 'In Progress');
   const count = activeTickets.length;
   const isBreached = activeTickets.some(t => getTicketSLA(t).status === 'breached');
@@ -1094,6 +1104,9 @@ function applyRoleNavRestrictions() {
   if (topExportBtn) topExportBtn.style.display = canDo('canExportCSV') ? '' : 'none';
 
   const gs = $('#gsearch');
+  const gsWrap = $('.topbar .search');
+  const canGlobalSearch = canAccessPage('employees') || canAccessPage('assets') || canAccessPage('software');
+  if (gsWrap) gsWrap.style.display = canGlobalSearch ? '' : 'none';
   if (gs) {
     gs.placeholder = !canAccessPage('assets') 
       ? 'Search employee name, code, email, designation… (Ctrl+K)'
@@ -3288,8 +3301,7 @@ function filteredTickets() {
     if (isEmployeeOnly) {
       const tEmail = (t.empEmail || '').toLowerCase().trim();
       const tCode = t.empCode || '';
-      const tName = (t.empName || '').toLowerCase().trim();
-      const match = (tEmail && tEmail === myEmail) || (myEmpCode && tCode === myEmpCode) || (myEmpName && tName === myEmpName);
+      const match = (tEmail && tEmail === myEmail) || (myEmpCode && tCode === myEmpCode);
       if (!match) return false;
     }
 
@@ -6427,10 +6439,11 @@ let searchHits = [];
 function globalSearch(q) {
   const box = $('#search-results');
   if (!norm(q)) { box.hidden = true; return; }
+  const canEmps = canAccessPage('employees');
   const canAssets = canAccessPage('assets');
   const canSw = canAccessPage('software');
   const canViewEmpAssets = canDo('canViewAssetsInEmp');
-  const emps = db.employees.filter(e => matchQ(hayEmp(e), q)).slice(0, 8);
+  const emps = canEmps ? db.employees.filter(e => matchQ(hayEmp(e), q)).slice(0, 8) : [];
   const assets = canAssets ? db.assets.filter(a => matchQ(hayAsset(a), q)).slice(0, 10) : [];
   const sws = canSw ? db.software.filter(s => matchQ(low(s.name + ' ' + (s.category || '')), q)).slice(0, 5) : [];
   searchHits = [...emps.map(e => ['open-emp', e.id]), ...assets.map(a => ['open-asset', a.id]), ...sws.map(s => ['open-sw', s.id])];
@@ -6968,7 +6981,7 @@ function bindGlobal() {
         break;
       }
       case 'filter': { const [pg, k] = d.k.split('.'); ui[pg][k] = d.v; if (ui[pg] && ui[pg].page) ui[pg].page = 1; render(); break; }
-      case 'open-emp': showEmp(d.id); break;
+      case 'open-emp': if (!canAccessPage('employees')) { toast('Employee directory is restricted for your role', 'info'); break; } showEmp(d.id); break;
       case 'open-asset': if (!canAccessPage('assets')) { toast('Asset details are restricted for your role', 'info'); break; } showAsset(d.id); break;
       case 'open-sw': if (!canAccessPage('software')) { toast('Software licenses are restricted for your role', 'info'); break; } showSw(d.id); break;
       case 'open-tag': { const a = IX.tag.get(normTag(d.tag)); if (a) { if (!canAccessPage('assets')) toast(`Asset ${a.tag} is held by employee`, 'info'); else showAsset(a.id); } else { const em = IX.empCode.get(normTag(d.tag)); if (em) showEmp(em.id); } break; }
