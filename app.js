@@ -2980,13 +2980,13 @@ const resolveAsset = str => IX.tag.get(normTag(String(str).split(' — ')[0])) |
 
 // ---------------- router ----------------
 const ui = {
-  tickets: { q: '', status: '', priority: '', category: '', sla: '', assignedTo: '', sort: 'createdAt', dir: -1, page: 1, pageSize: 10 },
-  assets: { q: '', type: '', status: '', dept: '', make: '', os: '', sort: 'tag', dir: 1, page: 1, pageSize: 10 },
-  employees: { q: '', dept: '', company: '', status: 'Active', has: '', sort: 'empCode', dir: 1, page: 1, pageSize: 10 },
-  onboarding: { q: '', status: '', assignedTo: '', company: '', sort: 'createdAt', dir: -1, page: 1, pageSize: 10 },
-  software: { q: '', lic: '', sort: 'name', dir: 1, page: 1, pageSize: 10 },
-  maintenance: { q: '', type: '', sort: 'date', dir: -1, page: 1, pageSize: 10 },
-  history: { q: '', action: '', sort: 'ts', dir: -1, page: 1, pageSize: 10 },
+  tickets: { q: '', status: '', priority: '', category: '', sla: '', assignedTo: '', sort: 'createdAt', dir: -1, page: 1, pageSize: 14 },
+  assets: { q: '', type: '', status: '', dept: '', make: '', os: '', sort: 'tag', dir: 1, page: 1, pageSize: 14 },
+  employees: { q: '', dept: '', company: '', status: 'Active', has: '', sort: 'empCode', dir: 1, page: 1, pageSize: 14 },
+  onboarding: { q: '', status: '', assignedTo: '', company: '', sort: 'createdAt', dir: -1, page: 1, pageSize: 14 },
+  software: { q: '', lic: '', sort: 'name', dir: 1, page: 1, pageSize: 14 },
+  maintenance: { q: '', type: '', sort: 'date', dir: -1, page: 1, pageSize: 14 },
+  history: { q: '', action: '', sort: 'ts', dir: -1, page: 1, pageSize: 14 },
   importTab: 'paste',
   selectedPermRole: 'hr',
   openSettingsPanels: new Set(['alerts', 'roles']),
