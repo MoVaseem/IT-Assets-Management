@@ -3053,11 +3053,21 @@ function renderNavSub(p) {
     const E = db.employees;
     const fieldEmps = E.filter(isFieldUser);
     const officeEmps = E.filter(e => !isFieldUser(e));
+    const fieldDepts = byName(countBy(fieldEmps.filter(e => norm(e.department) && !isPlaceholderDash(e.department)), e => norm(e.department), 80));
     const officeDepts = byName(countBy(officeEmps.filter(e => norm(e.department) && !isPlaceholderDash(e.department)), e => norm(e.department), 80));
+    const subLink = (label, fObj, active, n) => `<a href="javascript:void 0" class="subitem ${active ? 'on' : ''}" data-act="nav" data-page="employees" data-f='${esc(JSON.stringify(fObj))}'><span>${esc(label)}</span><b>${n}</b></a>`;
+
     html = allItem('All employees', ['q', 'status', 'dept', 'company', 'has', 'field'], E.length)
-      + `<a href="javascript:void 0" class="subitem ${st.field === 'yes' && !st.dept ? 'on' : ''}" data-act="nav" data-page="employees" data-f='{"field":"yes","dept":""}'><span>🚗 Field Users (All India)</span><b>${fieldEmps.length}</b></a>`
-      + `<a href="javascript:void 0" class="subitem ${st.field === 'no' && !st.dept ? 'on' : ''}" data-act="nav" data-page="employees" data-f='{"field":"no","dept":""}'><span>🏢 Office Staff</span><b>${officeEmps.length}</b></a>`
-      + (officeDepts.length ? `<div class="sub-body">${officeDepts.map(([v, n]) => `<a href="javascript:void 0" class="subitem ${st.dept === v && st.field === 'no' ? 'on' : ''}" data-act="nav" data-page="employees" data-f='${esc(JSON.stringify({ field: 'no', dept: v }))}'><span>${esc(v)}</span><b>${n}</b></a>`).join('')}</div>` : '');
+      + group('field', `🚗 Field Users (${fieldEmps.length})`)
+      + body('field',
+          subLink('All Field Users', { field: 'yes', dept: '' }, st.field === 'yes' && !st.dept, fieldEmps.length)
+          + fieldDepts.map(([v, n]) => subLink(v, { field: 'yes', dept: v }, st.field === 'yes' && st.dept === v, n)).join('')
+        )
+      + group('office', `🏢 Office Staff (${officeEmps.length})`)
+      + body('office',
+          subLink('All Office Staff', { field: 'no', dept: '' }, st.field === 'no' && !st.dept, officeEmps.length)
+          + officeDepts.map(([v, n]) => subLink(v, { field: 'no', dept: v }, st.field === 'no' && st.dept === v, n)).join('')
+        );
   } else {
     const A = db.assets;
     const typeCounts = new Map(countBy(A, a => a.type, 60));
