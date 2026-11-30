@@ -5905,35 +5905,55 @@ PAGES.settings = () => {
     currentUser ? currentUser.email : ''
   ].filter(Boolean));
 
-  const isOpen = id => (ui.openSettingsPanels && ui.openSettingsPanels.has(id)) ? 'open' : '';
+  const activeTab = ui.activeSettingsTab || 'alerts';
+  const isTab = id => activeTab === id ? 'active' : '';
+
+  const navItems = [
+    { id: 'alerts', ico: '⚠️', title: 'System Health & Alerts', badge: (pendingEmails || pirated.length || critIssues.length) ? `<span class="badge b-err" style="font-size:10px;">${(pendingEmails ? 1 : 0) + (pirated.length ? 1 : 0) + critIssues.length}</span>` : `<span class="badge b-ok" style="font-size:10px;">OK</span>` },
+    { id: 'activity', ico: '🕘', title: 'Recent Activity', badge: `<span class="badge b-acc" style="font-size:10px;">${recent.length}</span>` },
+    { id: 'roles', ico: '🔐', title: 'User Roles & Invites', badge: `<span class="badge b-acc" style="font-size:10px;">${allKnownEmails.length}</span>` },
+    { id: 'it_team', ico: '🛠️', title: 'IT Team Members', badge: `<span class="badge b-acc" style="font-size:10px;">${curIT.length}</span>` },
+    { id: 'locations', ico: '📍', title: 'Locations & Branches', badge: `<span class="badge b-acc" style="font-size:10px;">${curLocs.length}</span>` },
+    { id: 'depts', ico: '🏢', title: 'Departments', badge: `<span class="badge b-acc" style="font-size:10px;">${curDepts.length}</span>` },
+    { id: 'companies', ico: '🏛️', title: 'Companies / Payroll', badge: `<span class="badge b-acc" style="font-size:10px;">${curComps.length}</span>` },
+    { id: 'types', ico: '💻', title: 'Asset Hardware Types', badge: `<span class="badge b-acc" style="font-size:10px;">${curTypes.length}</span>` },
+    { id: 'custom_fields', ico: '➕', title: 'Custom Extra Fields', badge: `<span class="badge b-acc" style="font-size:10px;">${customEmp.length + customAsset.length}</span>` },
+    { id: 'branding', ico: '🏢', title: 'Company Branding', badge: `<span class="badge b-acc" style="font-size:10px;">Org</span>` },
+    { id: 'storage_cloud', ico: '💾', title: 'Storage & Cloud Sync', badge: sbOnline ? `<span class="badge b-ok" style="font-size:10px;">Live</span>` : `<span class="badge b-warn" style="font-size:10px;">Local</span>` },
+    { id: 'danger', ico: '⚠️', title: 'Danger Zone & Reset', badge: `<span class="badge b-err" style="font-size:10px;">!</span>`, err: true }
+  ];
 
   $('#main').innerHTML = `
   <div class="settings-acc-bar">
     <div>
       <h2 style="margin:0 0 4px;font-size:18px;">⚙️ System Settings &amp; Configuration</h2>
-      <span class="hint">Sabhi settings cards collapsible hain. Kisi bhi heading par click karke card open ya close karein.</span>
-    </div>
-    <div class="settings-acc-actions">
-      <button class="btn sm" data-act="expand-all-settings" title="Open all settings cards">▾ Expand All</button>
-      <button class="btn sm" data-act="collapse-all-settings" title="Close all settings cards">▸ Collapse All</button>
+      <span class="hint">Left side se koi bhi setting select karein — uska poora panel right side me open ho jayega.</span>
     </div>
   </div>
 
-  <!-- Accordion 1: System Alerts -->
-  <details class="settings-accordion" data-panel="alerts" ${isOpen('alerts')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">⚠️</span>
-        <div class="settings-acc-text">
-          <h3>System Health &amp; Active Alerts</h3>
-          <span class="sub">Pending joiner email requests, unlicensed software, and critical data issues</span>
-        </div>
+  <div class="settings-split">
+    <div class="settings-nav-rail">
+      ${navItems.map(n => `
+        <button type="button" class="settings-nav-item ${isTab(n.id)}" data-settings-tab="${n.id}">
+          <span class="settings-nav-left">
+            <span class="settings-nav-ico"${n.err ? ' style="color:var(--err)"' : ''}>${n.ico}</span>
+            <span class="settings-nav-title"${n.err ? ' style="color:var(--err)"' : ''}>${n.title}</span>
+          </span>
+          ${n.badge}
+        </button>
+      `).join('')}
+    </div>
+    <div class="settings-detail-pane">
+
+  <!-- Panel 1: System Alerts -->
+  <section class="settings-panel ${isTab('alerts')}" data-panel="alerts">
+    <div class="settings-panel-head">
+      <div>
+        <h3>⚠️ System Health &amp; Active Alerts</h3>
+        <span class="sub">Pending joiner email requests, unlicensed software, and critical data issues</span>
       </div>
-      <div class="settings-acc-meta">
-        ${(pendingEmails || pirated.length || critIssues.length) ? `<span class="badge b-err" style="font-size:11px;font-weight:600;">${(pendingEmails ? 1 : 0) + (pirated.length ? 1 : 0) + critIssues.length} alert(s)</span>` : `<span class="badge b-ok" style="font-size:11px;font-weight:600;">All Clear</span>`}
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      ${(pendingEmails || pirated.length || critIssues.length) ? `<span class="badge b-err" style="font-size:11px;font-weight:600;">${(pendingEmails ? 1 : 0) + (pirated.length ? 1 : 0) + critIssues.length} alert(s)</span>` : `<span class="badge b-ok" style="font-size:11px;font-weight:600;">All Clear</span>`}
+    </div>
     <div class="settings-accordion-body">
       <p class="hint" style="margin:0 0 12px;font-size:12px;">Items requiring IT action or attention:</p>
       <div>
@@ -5944,23 +5964,17 @@ PAGES.settings = () => {
       </div>
       <div class="list-item" data-act="nav" data-page="issues" style="margin-top:12px;border-bottom:none;padding-bottom:0;"><a style="font-weight:600;color:var(--accent);">See all data issues →</a></div>
     </div>
-  </details>
+  </section>
 
   <!-- Accordion 2: Recent Activity -->
-  <details class="settings-accordion" data-panel="activity" ${isOpen('activity')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">🕘</span>
-        <div class="settings-acc-text">
-          <h3>Recent Activity &amp; Audit Trail</h3>
-          <span class="sub">Latest actions performed in portal across employees, assets, and software</span>
-        </div>
+  <section class="settings-panel ${isTab('activity')}" data-panel="activity">
+    <div class="settings-panel-head">
+      <div>
+        <h3>🕘 Recent Activity &amp; Audit Trail</h3>
+        <span class="sub">Latest actions performed in portal across employees, assets, and software</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge b-acc" style="font-size:11px;font-weight:600;">Last ${recent.length}</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge b-acc" style="font-size:11px;font-weight:600;">Last ${recent.length}</span>
+    </div>
     <div class="settings-accordion-body">
       <p class="hint" style="margin:0 0 10px;font-size:12px;">Recent audit log of changes &amp; actions:</p>
       <div style="max-height:280px;overflow-y:auto;padding-right:4px;">
@@ -5974,23 +5988,17 @@ PAGES.settings = () => {
       </div>
       <div class="list-item" data-act="nav" data-page="history" style="margin-top:10px;border-bottom:none;padding-bottom:0;"><a style="font-weight:600;color:var(--accent);">View full audit log →</a></div>
     </div>
-  </details>
+  </section>
 
-  <!-- Accordion 3: User Roles & Permissions -->
-  <details class="settings-accordion" data-panel="roles" ${isOpen('roles')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">🔐</span>
-        <div class="settings-acc-text">
-          <h3>User Roles &amp; Permissions Manager</h3>
-          <span class="sub">Control what each role (HR Team, Viewer, Finance) or specific user can see and do in the portal</span>
-        </div>
+  <!-- Panel 3: User Roles & Permissions -->
+  <section class="settings-panel ${isTab('roles')}" data-panel="roles">
+    <div class="settings-panel-head">
+      <div>
+        <h3>🔐 User Roles &amp; Permissions Manager</h3>
+        <span class="sub">Control what each role (HR Team, Viewer, Finance) or specific user can see and do in the portal</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge b-acc" style="font-size:11px;font-weight:600;">${allKnownEmails.length} User(s)</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge b-acc" style="font-size:11px;font-weight:600;">${allKnownEmails.length} User(s)</span>
+    </div>
     <div class="settings-accordion-body">
       <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin-bottom: 8px;">
         <!-- Card A: User Role Assignment (Expanded Full-Width) -->
@@ -6198,23 +6206,17 @@ PAGES.settings = () => {
         </div>
       </div>
     </div>
-  </details>
+  </section>
 
-  <!-- Accordion 4: IT Team Members -->
-  <details class="settings-accordion" data-panel="it_team" ${isOpen('it_team')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">🛠️</span>
-        <div class="settings-acc-text">
-          <h3>IT Team Members (Email Assignees)</h3>
-          <span class="sub">IT personnel who receive onboarding email creation requests with manager tags</span>
-        </div>
+  <!-- Panel 4: IT Team Members -->
+  <section class="settings-panel ${isTab('it_team')}" data-panel="it_team">
+    <div class="settings-panel-head">
+      <div>
+        <h3>🛠️ IT Team Members (Email Assignees)</h3>
+        <span class="sub">IT personnel who receive onboarding email creation requests with manager tags</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge b-acc" style="font-size:11px;font-weight:600;">${curIT.length} Members</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge b-acc" style="font-size:11px;font-weight:600;">${curIT.length} Members</span>
+    </div>
     <div class="settings-accordion-body">
       <p class="hint" style="margin:0 0 10px;font-size:12px;">HR new joiner email request inme se tag karegi (IT Person dropdown me dikhenge):</p>
       
@@ -6256,23 +6258,17 @@ PAGES.settings = () => {
         </div>
       </details>
     </div>
-  </details>
+  </section>
 
-  <!-- Accordion 5: Locations -->
-  <details class="settings-accordion" data-panel="locations" ${isOpen('locations')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">📍</span>
-        <div class="settings-acc-text">
-          <h3>Locations &amp; Branches</h3>
-          <span class="sub">Offices, warehouses, and remote branch locations for employees and assets</span>
-        </div>
+  <!-- Panel 5: Locations -->
+  <section class="settings-panel ${isTab('locations')}" data-panel="locations">
+    <div class="settings-panel-head">
+      <div>
+        <h3>📍 Locations &amp; Branches</h3>
+        <span class="sub">Offices, warehouses, and remote branch locations for employees and assets</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge b-acc" style="font-size:11px;font-weight:600;">${curLocs.length}</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge b-acc" style="font-size:11px;font-weight:600;">${curLocs.length}</span>
+    </div>
     <div class="settings-accordion-body">
       <p class="hint" style="margin:0 0 10px;font-size:12px;">Employee aur Asset forms ke locations:</p>
       <div class="inline" style="margin-bottom:10px;">
@@ -6293,23 +6289,17 @@ PAGES.settings = () => {
         </div>
       </details>
     </div>
-  </details>
+  </section>
 
-  <!-- Accordion 6: Departments -->
-  <details class="settings-accordion" data-panel="depts" ${isOpen('depts')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">🏢</span>
-        <div class="settings-acc-text">
-          <h3>Departments</h3>
-          <span class="sub">Company organizational departments (IT, HR, Operations, Finance, etc.)</span>
-        </div>
+  <!-- Panel 6: Departments -->
+  <section class="settings-panel ${isTab('depts')}" data-panel="depts">
+    <div class="settings-panel-head">
+      <div>
+        <h3>🏢 Departments</h3>
+        <span class="sub">Company organizational departments (IT, HR, Operations, Finance, etc.)</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge b-acc" style="font-size:11px;font-weight:600;">${curDepts.length}</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge b-acc" style="font-size:11px;font-weight:600;">${curDepts.length}</span>
+    </div>
     <div class="settings-accordion-body">
       <p class="hint" style="margin:0 0 10px;font-size:12px;">Employee &amp; Asset departments:</p>
       <div class="inline" style="margin-bottom:10px;">
@@ -6330,23 +6320,17 @@ PAGES.settings = () => {
         </div>
       </details>
     </div>
-  </details>
+  </section>
 
-  <!-- Accordion 7: Companies / Payroll -->
-  <details class="settings-accordion" data-panel="companies" ${isOpen('companies')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">🏛️</span>
-        <div class="settings-acc-text">
-          <h3>Companies / Payroll Entities</h3>
-          <span class="sub">Legal companies and business entities for payroll and ownership</span>
-        </div>
+  <!-- Panel 7: Companies / Payroll -->
+  <section class="settings-panel ${isTab('companies')}" data-panel="companies">
+    <div class="settings-panel-head">
+      <div>
+        <h3>🏛️ Companies / Payroll Entities</h3>
+        <span class="sub">Legal companies and business entities for payroll and ownership</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge b-acc" style="font-size:11px;font-weight:600;">${curComps.length}</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge b-acc" style="font-size:11px;font-weight:600;">${curComps.length}</span>
+    </div>
     <div class="settings-accordion-body">
       <p class="hint" style="margin:0 0 10px;font-size:12px;">Payroll / Company legal entities:</p>
       <div class="inline" style="margin-bottom:10px;">
@@ -6367,23 +6351,17 @@ PAGES.settings = () => {
         </div>
       </details>
     </div>
-  </details>
+  </section>
 
-  <!-- Accordion 8: Asset Types -->
-  <details class="settings-accordion" data-panel="types" ${isOpen('types')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">💻</span>
-        <div class="settings-acc-text">
-          <h3>Asset Hardware Types</h3>
-          <span class="sub">Hardware device classifications (Laptop, Mobile, Desktop, Monitor, etc.)</span>
-        </div>
+  <!-- Panel 8: Asset Types -->
+  <section class="settings-panel ${isTab('types')}" data-panel="types">
+    <div class="settings-panel-head">
+      <div>
+        <h3>💻 Asset Hardware Types</h3>
+        <span class="sub">Hardware device classifications (Laptop, Mobile, Desktop, Monitor, etc.)</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge b-acc" style="font-size:11px;font-weight:600;">${curTypes.length}</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge b-acc" style="font-size:11px;font-weight:600;">${curTypes.length}</span>
+    </div>
     <div class="settings-accordion-body">
       <p class="hint" style="margin:0 0 10px;font-size:12px;">Device types (Laptop, Mobile, Desktop, etc.):</p>
       <div class="inline" style="margin-bottom:10px;">
@@ -6404,23 +6382,17 @@ PAGES.settings = () => {
         </div>
       </details>
     </div>
-  </details>
+  </section>
 
-  <!-- Accordion 9: Custom Extra Fields -->
-  <details class="settings-accordion" data-panel="custom_fields" ${isOpen('custom_fields')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">➕</span>
-        <div class="settings-acc-text">
-          <h3>Custom Extra Fields</h3>
-          <span class="sub">Add extra custom fields to Employee and Asset forms</span>
-        </div>
+  <!-- Panel 9: Custom Extra Fields -->
+  <section class="settings-panel ${isTab('custom_fields')}" data-panel="custom_fields">
+    <div class="settings-panel-head">
+      <div>
+        <h3>➕ Custom Extra Fields</h3>
+        <span class="sub">Add extra custom fields to Employee and Asset forms</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge b-acc" style="font-size:11px;font-weight:600;">${customEmp.length + customAsset.length} Field(s)</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge b-acc" style="font-size:11px;font-weight:600;">${customEmp.length + customAsset.length} Field(s)</span>
+    </div>
     <div class="settings-accordion-body">
       <p class="hint" style="margin:0 0 10px;">Agar aapko Employee ya Asset me koi naya field (jaise Blood Group, Floor No, MAC Address, Charger Serial etc.) add karna ho, to yahan se add karein:</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:12px;align-items:end;background:var(--panel2, rgba(255,255,255,0.03));padding:14px;border-radius:8px;border:1px solid var(--line);">
@@ -6468,23 +6440,17 @@ PAGES.settings = () => {
         </div>
       </div>
     </div>
-  </details>
+  </section>
 
-  <!-- Accordion 10: Company Branding -->
-  <details class="settings-accordion" data-panel="branding" ${isOpen('branding')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">🏢</span>
-        <div class="settings-acc-text">
-          <h3>Company Branding &amp; Details</h3>
-          <span class="sub">Company logo, organization name, subtitle, and recorded IT engineer name</span>
-        </div>
+  <!-- Panel 10: Company Branding -->
+  <section class="settings-panel ${isTab('branding')}" data-panel="branding">
+    <div class="settings-panel-head">
+      <div>
+        <h3>🏢 Company Branding &amp; Details</h3>
+        <span class="sub">Company logo, organization name, subtitle, and recorded IT engineer name</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge b-acc" style="font-size:11px;font-weight:600;">${esc(s.org || 'Branding')}</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge b-acc" style="font-size:11px;font-weight:600;">${esc(s.org || 'Branding')}</span>
+    </div>
     <div class="settings-accordion-body">
       <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;">
         <!-- Logo Uploader Box -->
@@ -6515,23 +6481,17 @@ PAGES.settings = () => {
         </div>
       </div>
     </div>
-  </details>
+  </section>
 
-  <!-- Accordion 11: Storage, Cloud Backup & Live Sync -->
-  <details class="settings-accordion" data-panel="storage_cloud" ${isOpen('storage_cloud')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon">💾</span>
-        <div class="settings-acc-text">
-          <h3>Storage, Cloud Backup &amp; Live Sync</h3>
-          <span class="sub">Local file auto-save, Supabase cloud sync status, and database metrics</span>
-        </div>
+  <!-- Panel 11: Storage, Cloud Backup & Live Sync -->
+  <section class="settings-panel ${isTab('storage_cloud')}" data-panel="storage_cloud">
+    <div class="settings-panel-head">
+      <div>
+        <h3>💾 Storage, Cloud Backup &amp; Live Sync</h3>
+        <span class="sub">Local file auto-save, Supabase cloud sync status, and database metrics</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge ${sbOnline ? 'b-ok' : 'b-warn'}" style="font-size:11px;font-weight:600;">${sbOnline ? 'Cloud Synced' : 'Offline'}</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge ${sbOnline ? 'b-ok' : 'b-warn'}" style="font-size:11px;font-weight:600;">${sbOnline ? 'Cloud Synced' : 'Offline'}</span>
+    </div>
     <div class="settings-accordion-body">
       <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px;">
         <div class="card" style="margin-bottom:0;">
@@ -6564,23 +6524,17 @@ PAGES.settings = () => {
         </div>
       </div>
     </div>
-  </details>
+  </section>
 
-  <!-- Accordion 12: Danger Zone -->
-  <details class="settings-accordion" data-panel="danger" ${isOpen('danger')}>
-    <summary class="settings-accordion-header">
-      <div class="settings-acc-title">
-        <span class="settings-acc-icon" style="color:var(--err)">⚠️</span>
-        <div class="settings-acc-text">
-          <h3 style="color:var(--err)">Danger Zone &amp; System Reset</h3>
-          <span class="sub">Wipe local database copy from this browser (download backup first)</span>
-        </div>
+  <!-- Panel 12: Danger Zone -->
+  <section class="settings-panel ${isTab('danger')}" data-panel="danger">
+    <div class="settings-panel-head">
+      <div>
+        <h3 style="color:var(--err)">⚠️ Danger Zone &amp; System Reset</h3>
+        <span class="sub">Wipe local database copy from this browser (download backup first)</span>
       </div>
-      <div class="settings-acc-meta">
-        <span class="badge b-err" style="font-size:11px;font-weight:600;">Caution</span>
-        <span class="settings-acc-chevron">▼</span>
-      </div>
-    </summary>
+      <span class="badge b-err" style="font-size:11px;font-weight:600;">Caution</span>
+    </div>
     <div class="settings-accordion-body">
       <p class="hint" style="margin:0 0 12px;color:var(--text);">Download a backup first. This will permanently delete all cached data and records in this browser session.</p>
       <button class="btn danger" data-act="wipe" style="max-width:280px;">Delete ALL Local Data</button>
@@ -6875,6 +6829,16 @@ function bindGlobal() {
       if (inp && !em) {
         inp.focus();
         toast('Is employee ka Work Email enter karein aur Invite bhejein', 'info');
+      }
+      return;
+    }
+    const tabBtn = e.target.closest('[data-settings-tab]');
+    if (tabBtn) {
+      const id = tabBtn.dataset.settingsTab;
+      if (id) {
+        ui.activeSettingsTab = id;
+        $$('.settings-nav-item').forEach(b => b.classList.toggle('active', b.dataset.settingsTab === id));
+        $$('.settings-panel').forEach(p => p.classList.toggle('active', p.dataset.panel === id));
       }
       return;
     }

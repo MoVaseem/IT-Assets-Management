@@ -940,6 +940,121 @@ details.settings-accordion[open] > summary .settings-acc-chevron {
   background: var(--panel);
 }
 
+/* --- Settings Split Layout (Left Menu + Right Detail Panel) --- */
+.settings-split {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.settings-nav-rail {
+  width: 290px;
+  flex: 0 0 290px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: 12px;
+}
+.settings-nav-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  color: var(--text);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.settings-nav-item:hover {
+  background: var(--panel2, rgba(255, 255, 255, 0.04));
+}
+.settings-nav-item.active {
+  background: var(--accent-soft, rgba(59, 130, 246, 0.12));
+  border-color: var(--accent);
+}
+.settings-nav-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.settings-nav-ico {
+  font-size: 16px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--panel2, rgba(255, 255, 255, 0.05));
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.settings-nav-item.active .settings-nav-ico {
+  background: var(--accent);
+  color: #fff;
+}
+.settings-nav-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-detail-pane {
+  flex: 1;
+  min-width: 0;
+}
+.settings-panel {
+  display: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.settings-panel.active {
+  display: block;
+}
+.settings-panel-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel2, rgba(255, 255, 255, 0.02));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.settings-panel-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text);
+}
+.settings-panel-head .sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+@media (max-width: 900px) {
+  .settings-split {
+    flex-direction: column;
+  }
+  .settings-nav-rail {
+    width: 100%;
+    flex: none;
+    position: static;
+  }
+}
+
 /* --- IT Helpdesk & SLA Styles --- */
 .sla-badge {
   display: inline-flex;
