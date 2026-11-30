@@ -1,0 +1,44 @@
+name: Apply Supabase schema
+
+# Runs schema.sql against the Supabase database automatically whenever it changes
+# on main (or when started by hand from the Actions tab). schema.sql is idempotent,
+# so re-running it is safe. It runs in ONE transaction: if anything fails, nothing
+# is changed and the run goes red.
+#
+# One-time setup: add a repository secret named SUPABASE_DB_URL
+# (GitHub repo > Settings > Secrets and variables > Actions > New repository secret).
+# Value = Supabase Dashboard > Connect > "Session pooler" connection string
+# (postgresql://postgres.<ref>:<password>@aws-...pooler.supabase.com:5432/postgres).
+# Use the pooler string, not "Direct connection": GitHub runners are IPv4-only.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - schema.sql
+      - .github/workflows/supabase-schema.yml
+  workflow_dispatch:
+
+concurrency:
+  group: supabase-schema
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply schema.sql
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Secret SUPABASE_DB_URL is not set. Add it under Settings > Secrets and variables > Actions (see comments at the top of this file)."
+            exit 1
+          fi
+          psql "$SUPABASE_DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f schema.sql

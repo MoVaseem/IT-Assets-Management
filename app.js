@@ -529,11 +529,21 @@ function suggestEmail(name) {
   if (parts.length === 1) return `${parts[0]}@${domain}`;
   return `${parts[0]}.${parts[parts.length - 1]}@${domain}`;
 }
+function secureRandInt(max) {
+  // Unbiased random integer in [0, max) using the Web Crypto API (not Math.random)
+  const buf = new Uint32Array(1);
+  const limit = Math.floor(0x100000000 / max) * max;
+  do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+  return buf[0] % max;
+}
 function generateTempPassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-  let pass = 'TJ@';
-  for (let i = 0; i < 5; i++) pass += chars[Math.floor(Math.random() * chars.length)];
-  return pass + '#26';
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ', lower = 'abcdefghjkmnpqrstuvwxyz', digits = '23456789', sym = '@#$%&*!?';
+  const all = upper + lower + digits + sym;
+  const pick = set => set[secureRandInt(set.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(sym)];
+  while (chars.length < 14) chars.push(pick(all));
+  for (let i = chars.length - 1; i > 0; i--) { const j = secureRandInt(i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
+  return chars.join('');
 }
 function updateEmailTaskBadge() {
   const list = db.onboarding || [];
@@ -778,6 +788,7 @@ const SUPABASE_CONFIG = {
 };
 
 const INITIAL_AUTH_URL = window.location.href;
+let syncedForUserId = null;   // which user the first cloud sync already ran for (avoids double sync on login)
 let sbClient = null;
 let sbOnline = false;
 let sbSyncInProgress = false;
@@ -838,20 +849,100 @@ function getUserRole() {
     return 'it_admin';
   }
 
-  // 2. Custom role overrides assigned by IT Admin for other users
+  // 2. Server-verified role (public.user_roles, enforced by Supabase RLS)
+  if (currentUser.role) return currentUser.role;
+
+  // 3. UI-only fallback: override assigned by IT Admin in Settings (until the
+  //    server role row exists). NOTE: RLS still decides what data is returned.
   if (db.settings && db.settings.userRoleOverrides && db.settings.userRoleOverrides[email]) {
     return db.settings.userRoleOverrides[email];
   }
 
-  if (currentUser.role) return currentUser.role;
-  if (email.includes('hr')) return 'hr';
-  const isIT = (db.settings?.itTeam || []).some(t => {
-    const tLow = t.toLowerCase();
-    const namePart = email.split('@')[0].replace(/[._-]/g, ' ');
-    return tLow.includes(email) || tLow.includes(namePart);
-  });
-  if (isIT) return 'it_admin';
+  if (isITTeamEmail(email)) return 'it_admin';
   return 'employee';
+}
+
+// Exact match only: "Ashay Jain (Manager)" <-> ashay.jain@... (no substring tricks)
+const _alnum = x => String(x || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]/g, '');
+function isITTeamEmail(email) {
+  const local = _alnum(String(email || '').split('@')[0]);
+  if (!local) return false;
+  return (db.settings?.itTeam || []).some(t => {
+    const tl = String(t || '').toLowerCase().trim();
+    return tl === String(email).toLowerCase().trim() || _alnum(tl) === local;
+  });
+}
+
+// ---- Server-side role table (public.user_roles) ----
+// Returns { role, error }. role = '' + error = null  => the server says "not invited".
+async function fetchServerRoleEx(email) {
+  try {
+    if (!sbClient || !email) return { role: '', error: new Error('no client') };
+    const { data, error } = await sbClient.from('user_roles').select('role').eq('email', String(email).toLowerCase().trim()).maybeSingle();
+    if (error) { console.warn('fetchServerRole:', error.message); return { role: '', error }; }
+    return { role: (data && data.role) || '', error: null };
+  } catch (e) { console.warn('fetchServerRole failed', e); return { role: '', error: e }; }
+}
+async function fetchServerRole(email) { return (await fetchServerRoleEx(email)).role; }
+
+// INVITE GATE: an email may use the portal only if the IT admin invited it (row in public.user_roles).
+// If the server cannot be asked (offline / schema not installed yet) we fall back to the old local rule
+// so legitimate users are not locked out by a network blip; the database (RLS) is the real enforcement.
+async function checkInvite(email) {
+  const em = String(email || '').toLowerCase().trim();
+  const r = await fetchServerRoleEx(em);
+  if (r.role) return { ok: true, role: r.role };
+  if (isSuperAdminEmail(em)) return { ok: true, role: '' };
+  if (r.error) return { ok: isUserAuthorized(em), role: '', unverified: true };
+  return { ok: false, role: '' };
+}
+
+function showAccessDenied(errBox, userEmail) {
+  if (!errBox) return;
+  errBox.innerHTML = `
+    <div style="text-align:left;line-height:1.5;">
+      <b style="color:var(--err);font-size:13px;">🚫 Access nahi mila — yeh email invite nahi hai</b><br>
+      <code>${esc(userEmail)}</code> ko IT Admin ne is portal ke liye invite nahi kiya hai.<br>
+      <div style="margin-top:6px;font-size:11.5px;color:var(--muted);">Kripya IT Admin se kahein ki wo is exact email par portal se invite bheje. Invite milne ke baad dobara sign in karein.</div>
+    </div>`;
+  errBox.style.display = 'block';
+}
+
+async function pushUserRole(email, role) {
+  try {
+    if (!sbClient || !email || !role) return false;
+    const { error } = await sbClient.from('user_roles').upsert([{ email: String(email).toLowerCase().trim(), role, updated_at: new Date().toISOString() }], { onConflict: 'email' });
+    if (error) throw error;
+    return true;
+  } catch (e) {
+    console.warn('pushUserRole failed', e);
+    // schema.sql not installed in Supabase yet: do not block inviting, but tell the admin loudly (see invite dialog)
+    if (e && (e.code === 'PGRST205' || e.code === '42P01' || /schema cache|does not exist/i.test(e.message || ''))) return 'nosetup';
+    toast('Server role save failed: ' + (e.message || e), 'err');
+    return false;
+  }
+}
+async function dropUserRole(email) {
+  try {
+    if (!sbClient || !email) return;
+    const { error } = await sbClient.from('user_roles').delete().eq('email', String(email).toLowerCase().trim());
+    if (error) throw error;
+  } catch (e) { console.warn('dropUserRole failed', e); toast('Server role delete failed: ' + (e.message || e), 'err'); }
+}
+async function backfillUserRoles() {
+  // One-time/idempotent: copy existing Settings role overrides to the server table (IT admin only)
+  try {
+    if (!sbClient || !isITAdmin()) return;
+    const ov = (db.settings && db.settings.userRoleOverrides) || {};
+    const byEmail = new Map();
+    // people who already used the portal before invite-only was enforced keep their access (revoke from Settings > Users)
+    (db.settings && db.settings.knownUsers || []).forEach(em => { em = String(em || '').toLowerCase().trim(); if (em && !isSuperAdminEmail(em)) byEmail.set(em, 'employee'); });
+    Object.entries(ov).forEach(([em, r]) => { em = String(em || '').toLowerCase().trim(); if (em && r && !isSuperAdminEmail(em)) byEmail.set(em, r); });
+    const rows = Array.from(byEmail, ([email, role]) => ({ email, role }));
+    if (!rows.length) return;
+    const { error } = await sbClient.from('user_roles').upsert(rows, { onConflict: 'email' });
+    if (error) console.warn('backfillUserRoles:', error.message);
+  } catch (e) { console.warn('backfillUserRoles failed', e); }
 }
 
 function isUserAuthorized(email) {
@@ -861,10 +952,7 @@ function isUserAuthorized(email) {
   if (isSuperAdminEmail(e)) return true;
   if (db.settings?.userRoleOverrides && db.settings.userRoleOverrides[e]) return true;
   if (Array.isArray(db.settings?.knownUsers) && db.settings.knownUsers.some(u => (u || '').toLowerCase().trim() === e)) return true;
-  if (Array.isArray(db.settings?.itTeam) && db.settings.itTeam.some(t => {
-    const tLow = t.toLowerCase();
-    return tLow.includes(e) || e.includes(tLow.replace(/[^a-z0-9]/g, ''));
-  })) return true;
+  if (isITTeamEmail(e)) return true;
   if (Array.isArray(db.employees) && db.employees.some(emp => (emp.email || '').toLowerCase().trim() === e)) return true;
   return false;
 }
@@ -905,8 +993,10 @@ function canDo(actionKey) {
 }
 
 function getAllowedSyncTables() {
-  if (isITAdmin()) return ['employees', 'assets', 'software', 'sw_assign', 'maint', 'history', 'settings'];
+  if (isITAdmin()) return ['employees', 'assets', 'software', 'sw_assign', 'maint', 'history', 'settings', 'tickets', 'onboarding_requests', 'handovers'];
   const tables = ['settings'];
+  if (canAccessPage('tickets')) tables.push('tickets');
+  if (canAccessPage('onboarding')) tables.push('onboarding_requests');
   if (canAccessPage('employees')) tables.push('employees');
   if (canAccessPage('assets')) tables.push('assets');
   if (canAccessPage('software')) { tables.push('software'); tables.push('sw_assign'); }
@@ -921,7 +1011,7 @@ function trackUserLogin(email) {
   if (!Array.isArray(db.settings.knownUsers)) db.settings.knownUsers = [];
   if (!db.settings.knownUsers.includes(em)) {
     db.settings.knownUsers.push(em);
-    dirtyQueue.settings = true;
+    if (isITAdmin()) dirtyQueue.settings = true;
     save();
   }
 }
@@ -1059,7 +1149,7 @@ function findUserByMobile(phoneInput) {
     for (const [email, userPhone] of Object.entries(db.settings.userPhones)) {
       if (cleanPhone(userPhone) === p) {
         const em = email.toLowerCase().trim();
-        const role = (db.settings.userRoleOverrides && db.settings.userRoleOverrides[em]) || (em.includes('hr') ? 'hr' : 'employee');
+        const role = (db.settings.userRoleOverrides && db.settings.userRoleOverrides[em]) || 'employee';
         const emp = (db.employees || []).find(e => (e.email || '').toLowerCase().trim() === em);
         return {
           id: emp?.id || ('user-' + p),
@@ -1081,7 +1171,7 @@ function findUserByMobile(phoneInput) {
     });
     if (emp) {
       const em = (emp.email || '').toLowerCase().trim() || `${emp.name.toLowerCase().replace(/[^a-z0-9]/g, '.')}@tractorjunction.com`;
-      const role = (db.settings?.userRoleOverrides && db.settings.userRoleOverrides[em]) || (em.includes('hr') ? 'hr' : (emp.role || 'employee'));
+      const role = (db.settings?.userRoleOverrides && db.settings.userRoleOverrides[em]) || (emp.role || 'employee');
       return {
         id: emp.id || ('emp-' + (emp.empCode || p)),
         name: emp.name || 'Employee',
@@ -1145,7 +1235,7 @@ function setupAuthListeners() {
         });
         if (error) throw error;
         if (succBox) {
-          succBox.textContent = `Password reset / login link ${email} par bhej diya gaya hai! (Kripya apna Inbox aur Spam / Junk folder check karein).`;
+          succBox.textContent = `Agar ${email} IT Admin ne invite kiya hai to password reset / login link bhej diya gaya hai. (Inbox aur Spam / Junk folder check karein. 2-3 minute me na aaye to IT Admin se dobara invite bhejne ko kahein.)`;
           succBox.style.display = 'block';
         }
       } catch (err) {
@@ -1193,37 +1283,29 @@ function setupAuthListeners() {
 
         const userEmail = (data.user?.email || email).toLowerCase().trim();
 
-        // Ensure cloud settings/employees are loaded before rejecting on a fresh device
-        if (!isUserAuthorized(userEmail) && (!db.employees.length && !(db.settings?.knownUsers?.length))) {
-          await syncFromSupabase().catch(() => {});
-        }
-
-        // STRICT SECURITY GATE: Only users authorized / invited by IT Admin can sign in
-        if (!isUserAuthorized(userEmail)) {
+        // STRICT SECURITY GATE (server-verified): only emails invited by the IT Admin may enter
+        const gate = await checkInvite(userEmail);
+        if (!gate.ok) {
           console.warn('Unauthorized login attempt:', userEmail);
           try { await sbClient.auth.signOut(); } catch (_) {}
           currentUser = null;
           updateAuthUI();
-          if (errBox) {
-            errBox.innerHTML = `
-              <div style="text-align:left;line-height:1.5;">
-                <b style="color:var(--err);font-size:13px;">🚫 Access Denied: Account Not Invited</b><br>
-                Aapka work email (<code>${esc(userEmail)}</code>) IT Asset Management Portal ke liye authorized nahi hai.<br>
-                Is system me sirf wahi users login kar sakte hain jinhe IT Admin ne portal se invite link bheja hai.<br>
-                <div style="margin-top:6px;font-size:11.5px;color:var(--muted);">Kripya access lene ke liye apne IT Administrator se contact karein.</div>
-              </div>`;
-            errBox.style.display = 'block';
-          }
+          showAccessDenied(errBox, userEmail);
           return;
         }
 
-        const role = (db.settings.userRoleOverrides && db.settings.userRoleOverrides[userEmail]) || data.user.user_metadata?.role || '';
+        const role = gate.role;
         currentUser = { id: data.user.id, email: data.user.email, role };
+        syncedForUserId = data.user.id;
         const finalRole = getUserRole();
         updateAuthUI();
         toast(`Logged in as ${getUserRoleName(finalRole)}`, 'ok');
         render();
-        syncFromSupabase().then(() => render()).catch(console.warn);
+        syncFromSupabase().then(() => { backfillUserRoles(); render(); }).catch(console.warn);
+        // first sign-in with the temporary password: ask for a personal password right away
+        if (data.user.user_metadata && data.user.user_metadata.must_change_password) {
+          setTimeout(() => showSetNewPasswordModal(userEmail, true), 400);
+        }
       } catch (err) {
         console.error('Auth error:', err);
         if (errBox) {
@@ -1249,24 +1331,34 @@ function setupAuthListeners() {
     if (sbClient && sbClient.auth && sbClient.auth.onAuthStateChange) {
       sbClient.auth.onAuthStateChange(async (event, session) => {
         if (event === 'SIGNED_OUT') {
+          resetDocSync();
+          syncedForUserId = null;
           currentUser = null;
           updateAuthUI();
         } else if (event === 'PASSWORD_RECOVERY') {
           showSetNewPasswordModal(session?.user?.email, true);
         } else if (event === 'SIGNED_IN' && session && session.user) {
-          const userEmail = (session.user.email || '').toLowerCase().trim();
-          if (!isUserAuthorized(userEmail) && (!db.employees.length && !(db.settings?.knownUsers?.length))) {
-            await syncFromSupabase().catch(() => {});
-          }
-          if (!isUserAuthorized(userEmail)) {
-            try { await sbClient.auth.signOut(); } catch (_) {}
-            currentUser = null;
+          // run outside the auth callback (awaiting supabase calls in here can deadlock supabase-js)
+          const sUser = session.user;
+          setTimeout(async () => {
+            const userEmail = (sUser.email || '').toLowerCase().trim();
+            const gate = await checkInvite(userEmail);
+            if (!gate.ok) {
+              try { await sbClient.auth.signOut(); } catch (_) {}
+              currentUser = null;
+              updateAuthUI();
+              showAccessDenied($('#auth-error'), userEmail);
+              return;
+            }
+            const before = currentUser && currentUser.email === sUser.email ? currentUser.role : null;
+            currentUser = { id: sUser.id, email: sUser.email, role: gate.role };
             updateAuthUI();
-            return;
-          }
-          const role = session.user.user_metadata?.role || (db.settings.userRoleOverrides && db.settings.userRoleOverrides[userEmail]) || '';
-          currentUser = { id: session.user.id, email: session.user.email, role };
-          updateAuthUI();
+            if (before !== gate.role) render();
+            if (syncedForUserId !== sUser.id) {      // e.g. user arrived via invite / reset link (no login form involved)
+              syncedForUserId = sUser.id;
+              syncFromSupabase().then(() => { backfillUserRoles(); render(); }).catch(console.warn);
+            }
+          }, 0);
         }
       });
     }
@@ -1288,20 +1380,20 @@ async function checkAuthOnLoad() {
     const { data: { session } } = await sbClient.auth.getSession();
     if (session && session.user) {
       const email = (session.user.email || '').toLowerCase().trim();
-      if (!isUserAuthorized(email) && (!db.employees.length && !(db.settings?.knownUsers?.length))) {
-        await syncFromSupabase().catch(() => {});
-      }
-      // Guard against unauthorized session
-      if (!isUserAuthorized(email)) {
+      // Guard against a session of an email that is not (or no longer) invited
+      const gate = await checkInvite(email);
+      if (!gate.ok) {
         console.warn('Unauthorized session detected on load, signing out:', email);
         try { await sbClient.auth.signOut(); } catch (_) {}
         currentUser = null;
         updateAuthUI();
+        showAccessDenied($('#auth-error'), email);
         return;
       }
-      const role = session.user.user_metadata?.role || (db.settings.userRoleOverrides && db.settings.userRoleOverrides[email]) || '';
+      const role = gate.role;
       currentUser = { id: session.user.id, email, role };
-      if (isRecovery) {
+      syncedForUserId = session.user.id;
+      if (isRecovery || (session.user.user_metadata && session.user.user_metadata.must_change_password)) {
         setTimeout(() => showSetNewPasswordModal(email, true), 250);
       }
     } else {
@@ -1357,7 +1449,7 @@ function showSetNewPasswordModal(userEmail = '', force = false) {
 
         try {
           if (!sbClient) initSupabase();
-          const { data, error } = await sbClient.auth.updateUser({ password: p1 });
+          const { data, error } = await sbClient.auth.updateUser({ password: p1, data: { must_change_password: false } });
           if (error) {
             rootEl.err([error.message || 'Password update failed']);
             if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Save Password & Enter Portal'; }
@@ -1369,8 +1461,18 @@ function showSetNewPasswordModal(userEmail = '', force = false) {
           }
           if (data && data.user) {
             const email = (data.user.email || '').toLowerCase().trim();
-            const role = (db.settings.userRoleOverrides && db.settings.userRoleOverrides[email]) || data.user.user_metadata?.role || '';
-            currentUser = { id: data.user.id, email: data.user.email, role };
+            const gate = await checkInvite(email);
+            if (!gate.ok) {
+              try { await sbClient.auth.signOut(); } catch (_) {}
+              currentUser = null;
+              updateAuthUI();
+              if (typeof closeFn === 'function') closeFn();
+              rootEl.remove();
+              showAccessDenied($('#auth-error'), email);
+              return true;
+            }
+            currentUser = { id: data.user.id, email: data.user.email, role: gate.role };
+            syncedForUserId = data.user.id;
             updateAuthUI();
             render();
             syncFromSupabase().then(() => render()).catch(console.warn);
@@ -1548,7 +1650,7 @@ async function showUserInviteModal(email, role, phone = '', name = '', tempPass 
   // ALWAYS use live GitHub Pages URL for invitations so links work seamlessly on all phones, PCs & networks
   const effectiveOrigin = ghPagesOrigin;
 
-  const password = tempPass || ('TJ@' + Math.floor(1000 + Math.random() * 9000) + '#' + new Date().getFullYear().toString().slice(-2));
+  const password = tempPass || (generateTempPassword());
   const userName = name || email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
   // Format phone number for WhatsApp
@@ -1596,27 +1698,38 @@ Kripya upar diye gaye link par jakar sign in karein aur apna password update kar
     } catch (_) {}
   }
 
+  // 1) The invite itself: save the role server-side FIRST (this is what lets the email sign up / log in).
+  //    Only an IT admin session can write this table.
+  const inviteSaved = await pushUserRole(email, role);
+
   let emailStatus = '⏳ Sending password setup email via Supabase...';
   let emailOk = false;
   let userAlreadyExists = false;
+  let confirmMailSent = false;
 
   const isolatedClient = getIsolatedAuthClient();
-  if (isolatedClient) {
+  if (!inviteSaved) {
+    emailStatus = '⚠️ Invite server par save nahi hua (internet / schema.sql update?). Isliye is email ko abhi access nahi milega — pehle error theek karke dobara invite karein.';
+  } else if (isolatedClient) {
     // 1. Create user in Supabase Auth using ISOLATED client (never touches Admin session!)
     try {
       const { data: suData, error: suErr } = await isolatedClient.auth.signUp({
         email,
         password,
-        options: { data: { role }, emailRedirectTo: effectiveOrigin }
+        options: { data: { must_change_password: true }, emailRedirectTo: effectiveOrigin }
       });
       if ((suErr && /already registered/i.test(suErr.message)) || (suData?.user && Array.isArray(suData.user.identities) && suData.user.identities.length === 0)) {
         userAlreadyExists = true;
+      } else if (suErr) {
+        emailStatus = `⚠️ Account banane me dikkat: ${suErr.message}`;
+      } else if (suData && suData.user && !suData.session) {
+        confirmMailSent = true;   // "Confirm email" is ON in Supabase: the new user gets ONE confirmation mail
       }
     } catch (_) {}
 
-    // 2. Dispatch password setup & recovery email
+    // 2. ONE email only: the confirmation mail already did that job for a brand-new user; otherwise send the password-setup link
     try {
-      const { error } = await isolatedClient.auth.resetPasswordForEmail(email, { redirectTo: effectiveOrigin });
+      const { error } = confirmMailSent ? { error: null } : await isolatedClient.auth.resetPasswordForEmail(email, { redirectTo: effectiveOrigin });
       if (error) {
         if (error.message && error.message.toLowerCase().includes('rate limit')) {
           emailStatus = '⚠️ Supabase email rate limit reached. Thodi der baad "Re-send Email" ya "Forgot password" use karein.';
@@ -1625,7 +1738,9 @@ Kripya upar diye gaye link par jakar sign in karein aur apna password update kar
         }
       } else {
         emailOk = true;
-        emailStatus = `✅ Password setup & recovery email dispatched to ${email}! (Kripya Spam / Junk folder bhi check karein)`;
+        emailStatus = confirmMailSent
+          ? `✅ ${email} par confirmation email gaya hai. User us link par click kare, phir upar wale Temporary Password se sign in karke apna password set kar lega. (Spam / Junk bhi check karein)`
+          : `✅ Password setup email ${email} par bhej diya gaya hai — link par click karke user apna password set kar sakta hai. (Spam / Junk bhi check karein)`;
       }
       if (userAlreadyExists) {
         emailStatus += '<br><span style="color:var(--warn);font-size:11.5px;">ℹ️ Note: Ye account pehle se Supabase me registered hai, isliye upar wala naya Temporary Password kaam nahi karega — user ko email reset link ya purana password use karna hoga.</span>';
@@ -1635,6 +1750,10 @@ Kripya upar diye gaye link par jakar sign in karein aur apna password update kar
     }
   } else {
     emailStatus = '⚠️ Supabase auth offline. Share invitation via WhatsApp or direct copy below.';
+  }
+
+  if (inviteSaved === 'nosetup') {
+    emailStatus += '<br><span style="color:var(--warn);font-size:11.5px;">⚠️ Supabase me <code>schema.sql</code> abhi run nahi hua, isliye invite-only abhi server par enforce nahi ho raha. Pehle schema.sql run karein (SQL Editor), phir yahi invite dobara bhejein.</span>';
   }
 
   const body = `
@@ -1876,8 +1995,12 @@ function sanitizeForSupabase(table, row) {
           rolePermissions: row.rolePermissions || db.settings.rolePermissions || DEFAULT_ROLE_PERMS,
           userRoleOverrides: row.userRoleOverrides || db.settings.userRoleOverrides || {},
           knownUsers: Array.isArray(row.knownUsers) ? row.knownUsers : (db.settings.knownUsers || []),
-          onboarding: Array.isArray(db.onboarding) ? db.onboarding.slice(0, 500) : [],
-          tickets: Array.isArray(db.tickets) ? db.tickets.slice(0, 1000) : []
+          docsMigrated: !!db.settings.docsMigrated,
+          // legacy copy is only kept until the one-time migration to the dedicated tables has succeeded
+          ...(db.settings.docsMigrated ? {} : {
+            onboarding: Array.isArray(db.onboarding) ? db.onboarding : [],
+            tickets: Array.isArray(db.tickets) ? db.tickets : []
+          })
         },
         theme: row.theme || '',
         lastBackup: row.lastBackup || ''
@@ -1898,8 +2021,201 @@ async function sbBatchUpsert(table, rows) {
   }
 }
 
+// ---------------- Tickets / Email requests / Handovers -> dedicated tables ----------------
+// Each record is stored whole in <table>.data (jsonb). We keep a snapshot (id -> canonical JSON) of the
+// last state known to be in the cloud and push only the differences, so the mutation sites in the UI
+// need no changes (they just call save()), failed pushes are retried automatically, and nothing is lost
+// because a queue was cleared too early.
+const canonJSON = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x))
+  ? Object.keys(x).sort().reduce((o, key) => (o[key] = x[key], o), {}) : x);
+const DOC_SYNC = [
+  { key: 'tickets', table: 'tickets', label: 'Ticket',
+    row: r => ({ empEmail: String(r.empEmail || '').toLowerCase().trim() || null, status: r.status || null }),
+    canUse: () => true },
+  { key: 'onboarding', table: 'onboarding_requests', label: 'Email request',
+    row: r => ({ status: r.status || null }),
+    canUse: () => canAccessPage('onboarding') },
+  { key: 'handovers', table: 'handovers', label: 'Handover',
+    row: () => ({}),
+    canUse: () => isITAdmin() }
+];
+const DOC_BY_TABLE = Object.fromEntries(DOC_SYNC.map(d => [d.table, d]));
+const docSnap = { tickets: new Map(), onboarding: new Map(), handovers: new Map() };
+const docLoaded = { tickets: false, onboarding: false, handovers: false };
+let docSyncBusy = false;
+
+function resetDocSync() {
+  DOC_SYNC.forEach(d => { docSnap[d.key] = new Map(); docLoaded[d.key] = false; });
+}
+
+// Per-user memory of the record versions last confirmed by the cloud (id -> short hash). It lets us tell
+// "created offline, never uploaded" (keep + upload) apart from "deleted elsewhere" (drop), and
+// "edited locally, not uploaded yet" (keep) apart from "unchanged" (take the cloud copy).
+const djbHash = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+const docKnownKey = () => 'docknown:' + String((currentUser && currentUser.email) || '').toLowerCase();
+async function loadDocKnown() { try { return (await IDB.get(docKnownKey())) || {}; } catch (_) { return {}; } }
+async function saveDocKnown() {
+  try {
+    const key = docKnownKey();
+    const prev = (await IDB.get(key)) || {};
+    DOC_SYNC.forEach(d => {
+      if (!docLoaded[d.key]) return;
+      const o = {}; docSnap[d.key].forEach((js, id) => { o[id] = djbHash(js); });
+      prev[d.key] = o;
+    });
+    await IDB.set(key, prev);
+  } catch (_) {}
+}
+
+async function loadDocsFromCloud() {
+  if (!sbClient || !currentUser) return;
+  const known = await loadDocKnown();
+  const myEmail = String(currentUser.email || '').toLowerCase().trim();
+  for (const def of DOC_SYNC) {
+    if (!def.canUse()) continue;
+    try {
+      const { data, error } = await sbClient.from(def.table).select('id,data').order('updatedAt', { ascending: false }).limit(10000);
+      if (error) throw error;
+      const rows = (data || []).filter(r => r && r.data && typeof r.data === 'object').map(r => {
+        const rec = r.data; if (!rec.id) rec.id = r.id; return rec;
+      });
+      const kn = known[def.key] || {};
+      const localList = (Array.isArray(db[def.key]) ? db[def.key] : []).filter(r => r && r.id);
+      const localById = new Map(localList.map(r => [String(r.id), r]));
+      const cloudIds = new Set(rows.map(r => String(r.id)));
+      // cloud copy wins, unless this record was edited locally and not uploaded yet
+      const merged = rows.map(r => {
+        const id = String(r.id), loc = localById.get(id);
+        if (loc && kn[id] && djbHash(canonJSON(loc)) !== kn[id] && canonJSON(loc) !== canonJSON(r)) return loc;
+        return r;
+      });
+      // records that exist only locally and were never confirmed by the cloud (created offline / legacy
+      // settings-row data): keep them so the diff below uploads them. Non-admins only keep what RLS lets them insert.
+      const keep = localList.filter(r => {
+        const id = String(r.id);
+        if (cloudIds.has(id) || Object.prototype.hasOwnProperty.call(kn, id)) return false;
+        if (isITAdmin()) return true;
+        return def.key === 'tickets' ? String(r.empEmail || '').toLowerCase().trim() === myEmail : def.key === 'onboarding';
+      });
+      db[def.key] = merged.concat(keep);
+      const snap = new Map();
+      rows.forEach(r => snap.set(String(r.id), canonJSON(r)));
+      docSnap[def.key] = snap;
+      docLoaded[def.key] = true;
+    } catch (e) {
+      docLoaded[def.key] = false;
+      console.warn(`Load ${def.table} failed:`, e && e.message || e);
+      if (e && /does not exist|schema cache/i.test(e.message || '')) {
+        if (!window.__docsMissingToast) { window.__docsMissingToast = true; toast('Naye tables missing hain: schema.sql dobara run karein (tickets / onboarding_requests / handovers).', 'err'); }
+      }
+    }
+  }
+  await saveDocKnown();
+  if (isITAdmin() && !db.settings.docsMigrated && DOC_SYNC.every(d => !d.canUse() || docLoaded[d.key])) {
+    await syncDocsToCloud();
+    const ok = DOC_SYNC.every(d => !d.canUse() || (db[d.key] || []).every(r => docSnap[d.key].get(String(r.id)) === canonJSON(r)));
+    if (ok) {
+      db.settings.docsMigrated = true;
+      dirtyQueue.settings = true;
+      save();
+      setTimeout(triggerCloudSyncDebounced, 2000); toast('✅ Tickets, email requests & handovers ab alag cloud tables mein hain.', 'ok');
+    }
+  }
+}
+
+async function syncDocsToCloud() {
+  if (!sbClient || !currentUser) return true;
+  if (docSyncBusy) return true;
+  // a doc table that never loaded (e.g. we were offline at login) must load first, otherwise we cannot diff safely
+  if (DOC_SYNC.some(d => d.canUse() && !docLoaded[d.key])) await loadDocsFromCloud();
+  if (docSyncBusy) return true;
+  docSyncBusy = true;
+  let ok = true;
+  try {
+    for (const def of DOC_SYNC) {
+      if (!def.canUse()) continue;
+      if (!docLoaded[def.key]) { ok = false; continue; }
+      const list = Array.isArray(db[def.key]) ? db[def.key] : [];
+      const snap = docSnap[def.key];
+      const seen = new Set();
+      const changed = [];
+      for (const rec of list) {
+        if (!rec || typeof rec !== 'object') continue;
+        if (!rec.id) rec.id = uid();
+        const id = String(rec.id);
+        seen.add(id);
+        const js = canonJSON(rec);
+        if (snap.get(id) !== js) changed.push({ id, js, row: { id, ...def.row(rec), data: rec } });
+      }
+      for (let i = 0; i < changed.length; i += 25) {
+        const chunk = changed.slice(i, i + 25);
+        const { error } = await sbClient.from(def.table).upsert(chunk.map(c => c.row), { onConflict: 'id' });
+        if (error) { console.warn(`Upsert ${def.table} failed:`, error.message); setSaveStatus(`⚠ ${def.label} cloud save failed: ${error.message}`, true); ok = false; break; }
+        chunk.forEach(c => snap.set(c.id, c.js));
+      }
+      const gone = Array.from(snap.keys()).filter(id => !seen.has(id));
+      if (gone.length) {
+        const { data, error } = await sbClient.from(def.table).delete().in('id', gone).select('id');
+        if (error) { console.warn(`Delete ${def.table} failed:`, error.message); ok = false; continue; }
+        const done = new Set((data || []).map(r => String(r.id)));
+        gone.forEach(id => snap.delete(id));
+        if (done.size < gone.length) toast(`${def.label} delete cloud par allow nahi hua (sirf IT Admin delete kar sakta hai).`, 'warn');
+      }
+    }
+    await saveDocKnown();
+  } catch (e) {
+    console.warn('syncDocsToCloud failed:', e);
+    ok = false;
+  } finally {
+    docSyncBusy = false;
+  }
+  return ok;
+}
+
+// Apply a realtime event for one of the doc tables. Returns a summary string when the UI should refresh, else ''.
+function applyDocRealtime(def, eventType, newRec, oldRec) {
+  const id = String((newRec && newRec.id) || (oldRec && oldRec.id) || '');
+  if (!id) return '';
+  if (!Array.isArray(db[def.key])) db[def.key] = [];
+  const list = db[def.key];
+  const snap = docSnap[def.key];
+  const idx = list.findIndex(r => String(r.id) === id);
+  if (eventType === 'DELETE') {
+    if (idx < 0) return '';
+    list.splice(idx, 1); snap.delete(id);
+    return `${def.label} removed`;
+  }
+  const rec = newRec && newRec.data;
+  if (!rec || typeof rec !== 'object') return '';
+  if (!rec.id) rec.id = id;
+  const js = canonJSON(rec);
+  if (idx >= 0) {
+    const localJs = canonJSON(list[idx]);
+    if (localJs === js) { snap.set(id, js); return ''; }          // our own change echoed back
+    if (snap.has(id) && snap.get(id) !== localJs) return '';        // unsynced local edit wins; it will be pushed
+    list[idx] = rec;
+  } else {
+    list.unshift(rec);
+  }
+  snap.set(id, js);
+  return `${def.label} ${rec.id} ${eventType === 'INSERT' ? 'added' : 'updated'}`;
+}
+
+async function nextTicketNo(localNext) {
+  try {
+    if (sbClient) {
+      const { data, error } = await sbClient.rpc('next_ticket_no', { min_next: localNext });
+      if (!error && data != null && isFinite(Number(data))) return String(Number(data));
+      if (error) console.warn('next_ticket_no:', error.message);
+    }
+  } catch (e) { console.warn('next_ticket_no failed', e); }
+  const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ';   // offline fallback: unique-ish suffix, never a duplicate number
+  return localNext + '-' + L[secureRandInt(L.length)] + L[secureRandInt(L.length)] + L[secureRandInt(L.length)];
+}
+
 async function syncToSupabaseFull(silent = false) {
   if (!sbClient) return;
+  const wasBusy = sbSyncInProgress;
   sbSyncInProgress = true;
   setSaveStatus('☁️ Uploading to Supabase...');
   try {
@@ -1910,7 +2226,9 @@ async function syncToSupabaseFull(silent = false) {
     await sbBatchUpsert('maint', db.maint);
     await sbBatchUpsert('history', db.history.slice(0, 1000));
     const cleanSettings = sanitizeForSupabase('settings', db.settings);
-    await sbClient.from('settings').upsert([cleanSettings], { onConflict: 'id' });
+    const { error: fsErr } = await sbClient.from('settings').upsert([cleanSettings], { onConflict: 'id' });
+    if (fsErr) throw fsErr;
+    if ((await syncDocsToCloud()) === false) throw new Error('Tickets / requests / handovers upload did not complete');
 
     sbOnline = true;
     dirtyQueue.fullSync = false;
@@ -1927,7 +2245,7 @@ async function syncToSupabaseFull(silent = false) {
     if (!silent) toast('Cloud upload failed: ' + err.message, 'err');
     setSaveStatus('⚠ Cloud upload error: ' + err.message, true);
   } finally {
-    sbSyncInProgress = false;
+    sbSyncInProgress = wasBusy;
   }
 }
 
@@ -1935,6 +2253,10 @@ async function syncFromSupabase() {
   if (!sbClient) return false;
   sbSyncInProgress = true;
   setSaveStatus('☁️ Connecting to Supabase...');
+
+  // Unsent edits from a previous session / offline period go up BEFORE the cloud copy replaces local data
+  try { await restoreSyncQueue(); await pushPendingChanges(); }
+  catch (e) { console.warn('Pending changes could not be pushed before pull (they are kept and re-applied):', e); }
 
   // Restricted security sandbox: If role cannot access hardware/software, only sync employees
   const canAssets = canAccessPage('assets');
@@ -1952,6 +2274,8 @@ async function syncFromSupabase() {
       db.swAssign = [];
       db.maint = [];
       db.history = [];
+      reapplyPendingOverCloud();
+      await loadDocsFromCloud();
       reindex();
       render();
       sbOnline = true;
@@ -1965,6 +2289,7 @@ async function syncFromSupabase() {
       return false;
     } finally {
       sbSyncInProgress = false;
+      if (hasPendingSync()) triggerCloudSyncDebounced();
     }
   }
 
@@ -1987,9 +2312,29 @@ async function syncFromSupabase() {
     if (!cloudHasData) {
       const localTotal = (db.employees?.length || 0) + (db.assets?.length || 0);
       if (localTotal > 0) {
+        // An empty cloud can also mean "no permission" or "someone wiped it": never push local data blindly.
+        if (!isITAdmin()) {
+          sbOnline = false;
+          setSaveStatus('⚠ Cloud shows no data for your account — local data was NOT uploaded', true);
+          return false;
+        }
+        // native confirm(): always resolves (a custom modal closed via backdrop would leave the sync flag stuck)
+        const okUp = window.confirm(`Cloud khaali dikh raha hai.
+
+Supabase mein koi employee / asset nahi mila, par is browser mein ${localTotal} records hain.
+
+Upload sirf tabhi karein jab ye pehli setup hai ya cloud galti se khaali hua hai (kisi aur ka data overwrite ho sakta hai).
+
+OK = Upload to Cloud, Cancel = local data rakho`);
+        if (!okUp) {
+          sbOnline = false;
+          setSaveStatus('⚠ Cloud empty — upload cancelled, local data kept', true);
+          return false;
+        }
         toast(`Supabase ready. Uploading ${localTotal} local records to Cloud...`, 'ok');
         await syncToSupabaseFull(true);
         toast(`Cloud populated with ${localTotal} records! ☁️`, 'ok');
+        await loadDocsFromCloud();
         return true;
       }
       sbOnline = true;
@@ -2000,10 +2345,11 @@ async function syncFromSupabase() {
 
     db.employees = (empRes.data || []).map(e => unpackCustomFieldsFromRow('employees', e));
     db.assets = (assetRes.data || []).map(a => unpackCustomFieldsFromRow('assets', a));
-    db.software = swRes.data || [];
-    db.swAssign = swAssignRes.data || [];
-    db.maint = maintRes.data || [];
-    db.history = histRes.data || [];
+    // a table that errored (e.g. no read permission) keeps its local copy instead of being wiped
+    if (!swRes.error) db.software = swRes.data || [];
+    if (!swAssignRes.error) db.swAssign = swAssignRes.data || [];
+    if (!maintRes.error) db.maint = maintRes.data || [];
+    if (!histRes.error) db.history = histRes.data || [];
     if (setRes.data) {
       const locData = setRes.data.locations;
       let locs = DEFAULT_LOCATIONS;
@@ -2023,13 +2369,14 @@ async function syncFromSupabase() {
         if (Array.isArray(locData.customEmpFields)) cEmp = locData.customEmpFields;
         if (Array.isArray(locData.customAssetFields)) cAsset = locData.customAssetFields;
         if (Array.isArray(locData.itTeam)) db.settings.itTeam = locData.itTeam;
-        if (Array.isArray(locData.onboarding)) db.onboarding = locData.onboarding;
-        if (Array.isArray(locData.tickets)) db.tickets = locData.tickets;
+        db.settings.docsMigrated = !!locData.docsMigrated;
+        if (!locData.docsMigrated) {   // legacy storage (pre-migration)
+          if (Array.isArray(locData.onboarding)) db.onboarding = locData.onboarding;
+          if (Array.isArray(locData.tickets)) db.tickets = locData.tickets;
+        }
         if (locData.rolePermissions) db.settings.rolePermissions = locData.rolePermissions;
         if (locData.userRoleOverrides) db.settings.userRoleOverrides = locData.userRoleOverrides;
         if (Array.isArray(locData.knownUsers)) db.settings.knownUsers = locData.knownUsers;
-        if (Array.isArray(locData.onboarding)) db.onboarding = locData.onboarding;
-        if (Array.isArray(locData.tickets)) db.tickets = locData.tickets;
       }
 
       db.settings = {
@@ -2047,11 +2394,14 @@ async function syncFromSupabase() {
         rolePermissions: db.settings.rolePermissions,
         userRoleOverrides: db.settings.userRoleOverrides,
         knownUsers: db.settings.knownUsers,
+        docsMigrated: !!(locData && typeof locData === 'object' && locData.docsMigrated),
         theme: setRes.data.theme || '',
         lastBackup: setRes.data.lastBackup || ''
       };
     }
     db.savedAt = new Date().toISOString();
+    reapplyPendingOverCloud();
+    await loadDocsFromCloud();
     await IDB.set('db', db);
     cleanCorruptedDataLocations();
     reindex();
@@ -2074,53 +2424,150 @@ async function syncFromSupabase() {
     return false;
   } finally {
     sbSyncInProgress = false;
+    if (hasPendingSync()) triggerCloudSyncDebounced();
   }
 }
 
-async function syncChangedToCloud() {
-  if (!sbClient || sbSyncInProgress) return;
-  try {
-    for (const [tbl, idSet] of Object.entries(deletedQueue)) {
-      if (idSet.size > 0) {
-        const ids = Array.from(idSet);
-        idSet.clear();
-        await sbClient.from(tbl).delete().in('id', ids);
-      }
-    }
+// ---- durable, failure-safe sync of the main tables ----
+const SYNC_TABLE_KEY = { employees: 'employees', assets: 'assets', software: 'software', sw_assign: 'swAssign', maint: 'maint', history: 'history' };
+let sbRetryTimer = null, sbRetryCount = 0, syncqDirtySaved = false, syncqRestored = false;
 
-    if (dirtyQueue.fullSync) {
-      await syncToSupabaseFull(true);
+function hasPendingSync() {
+  return Object.values(deletedQueue).some(st => st.size > 0)
+    || Object.keys(SYNC_TABLE_KEY).some(t => dirtyQueue[t] && dirtyQueue[t].size > 0)
+    || !!dirtyQueue.settings || !!dirtyQueue.fullSync;
+}
+
+// Which tables this session may write (mirrors the RLS policies; anything else could never succeed)
+function canWriteTable(t) {
+  if (isITAdmin()) return true;
+  if (t === 'history') return true;                    // everyone may append audit entries
+  if (t === 'employees') return canAccessPage('employees') && (isHR() || canDo('canAddEditEmp'));
+  return false;
+}
+
+// Persist the unsent changes so that closing the tab / going offline cannot lose them
+async function saveSyncQueue() {
+  try {
+    if (!hasPendingSync()) {
+      if (syncqDirtySaved) { await IDB.del('syncq'); syncqDirtySaved = false; }
       return;
     }
+    const snap = { deleted: {}, dirty: {}, settings: !!dirtyQueue.settings, fullSync: !!dirtyQueue.fullSync };
+    for (const [t, st] of Object.entries(deletedQueue)) if (st.size) snap.deleted[t] = Array.from(st);
+    for (const t of Object.keys(SYNC_TABLE_KEY)) if (dirtyQueue[t] && dirtyQueue[t].size) snap.dirty[t] = Array.from(dirtyQueue[t].values());
+    await IDB.set('syncq', snap);
+    syncqDirtySaved = true;
+  } catch (e) { console.warn('saveSyncQueue failed', e); }
+}
+async function restoreSyncQueue() {
+  if (syncqRestored) return;
+  syncqRestored = true;
+  try {
+    const snap = await IDB.get('syncq');
+    if (!snap) return;
+    for (const [t, ids] of Object.entries(snap.deleted || {})) if (deletedQueue[t]) ids.forEach(id => deletedQueue[t].add(id));
+    for (const [t, recs] of Object.entries(snap.dirty || {})) if (dirtyQueue[t]) recs.forEach(r => { if (r && r.id && !dirtyQueue[t].has(r.id)) dirtyQueue[t].set(r.id, r); });
+    if (snap.settings) dirtyQueue.settings = true;
+    if (snap.fullSync) dirtyQueue.fullSync = true;
+    syncqDirtySaved = true;
+  } catch (e) { console.warn('restoreSyncQueue failed', e); }
+}
+// After the cloud copy replaced local arrays, put still-unsent local edits back on top so they are not lost
+function reapplyPendingOverCloud() {
+  for (const [tbl, key] of Object.entries(SYNC_TABLE_KEY)) {
+    if (!Array.isArray(db[key])) db[key] = [];
+    const q = dirtyQueue[tbl];
+    if (q && q.size) q.forEach((rec, id) => {
+      const i = db[key].findIndex(x => x.id === id);
+      if (i >= 0) db[key][i] = rec; else db[key].unshift(rec);
+    });
+    const del = deletedQueue[tbl];
+    if (del && del.size) db[key] = db[key].filter(x => !del.has(x.id));
+  }
+}
 
-    for (const tbl of ['employees', 'assets', 'software', 'sw_assign', 'maint', 'history']) {
-      const q = dirtyQueue[tbl];
-      if (q && q.size > 0) {
-        const records = Array.from(q.values());
-        q.clear();
-        await sbBatchUpsert(tbl, records);
-      }
-    }
+// Pushes everything pending. THROWS on the first failure and only removes an entry from a queue after the
+// server confirmed it, so a failed/offline push is simply retried later instead of silently dropped.
+async function pushPendingChanges() {
+  if (!sbClient || !currentUser) return;
+  for (const t of Object.keys(deletedQueue)) if (!canWriteTable(t)) deletedQueue[t].clear();
+  for (const t of Object.keys(SYNC_TABLE_KEY)) if (dirtyQueue[t] && !canWriteTable(t)) dirtyQueue[t].clear();
 
-    if (dirtyQueue.settings) {
-      dirtyQueue.settings = false;
+  for (const [tbl, idSet] of Object.entries(deletedQueue)) {
+    if (!idSet.size) continue;
+    const ids = Array.from(idSet);
+    const { error } = await sbClient.from(tbl).delete().in('id', ids);
+    if (error) throw new Error(`${tbl} delete: ${error.message}`);
+    ids.forEach(id => idSet.delete(id));
+  }
+
+  if (dirtyQueue.fullSync) {
+    await syncToSupabaseFull(true);
+    if (dirtyQueue.fullSync) throw new Error('full upload did not complete');
+    return;
+  }
+
+  for (const tbl of Object.keys(SYNC_TABLE_KEY)) {
+    const q = dirtyQueue[tbl];
+    if (!q || !q.size) continue;
+    const records = Array.from(q.values());
+    const sent = new Map(records.map(r => [r.id, canonJSON(r)]));
+    await sbBatchUpsert(tbl, records);                       // throws on error
+    sent.forEach((js, id) => { const cur = q.get(id); if (cur && canonJSON(cur) === js) q.delete(id); });
+  }
+
+  if (dirtyQueue.settings) {
+    if (!isITAdmin()) {
+      dirtyQueue.settings = false;                          // settings are admin-only on the server
+    } else {
       const cleanSettings = sanitizeForSupabase('settings', db.settings);
-      await sbClient.from('settings').upsert([cleanSettings], { onConflict: 'id' });
+      const { error } = await sbClient.from('settings').upsert([cleanSettings], { onConflict: 'id' });
+      if (error) throw new Error('settings save: ' + error.message);
+      dirtyQueue.settings = false;
     }
+  }
 
+  if ((await syncDocsToCloud()) === false) throw new Error('tickets / requests / handovers save did not complete');
+}
+
+function scheduleSyncRetry() {
+  if (!sbClient || sbRetryCount >= 6) return;               // give up until the next save / login / back-online
+  clearTimeout(sbRetryTimer);
+  const delay = Math.min(60000, 3000 * Math.pow(2, sbRetryCount++));
+  sbRetryTimer = setTimeout(syncChangedToCloud, delay);
+}
+
+async function syncChangedToCloud() {
+  if (!sbClient) return;
+  if (sbSyncInProgress) { scheduleSyncRetry(); return; }
+  try {
+    await pushPendingChanges();
     sbOnline = true;
+    sbRetryCount = 0;
+    clearTimeout(sbRetryTimer);
+    await saveSyncQueue();
     setSaveStatus(`✔ Saved (browser + Supabase ☁️) ${new Date().toLocaleTimeString()}`);
   } catch (err) {
     console.warn('Incremental cloud sync failed:', err);
     sbOnline = false;
+    await saveSyncQueue();
+    setSaveStatus('⚠ Cloud sync failed — changes kept locally, retrying… (' + (err && err.message || err) + ')', true);
+    scheduleSyncRetry();
   }
 }
 
 function triggerCloudSyncDebounced() {
   if (!sbClient) return;
+  sbRetryCount = 0;
   clearTimeout(sbCloudSyncTimer);
   sbCloudSyncTimer = setTimeout(syncChangedToCloud, 600);
 }
+
+window.addEventListener('online', () => { sbRetryCount = 0; if (sbClient && currentUser) syncChangedToCloud(); });
+window.addEventListener('beforeunload', e => {
+  if (sbClient && currentUser && hasPendingSync()) { e.preventDefault(); e.returnValue = ''; }
+});
 
 // ---------------- Supabase Realtime (Live Collaboration) ----------------
 let sbRealtimeChannel = null;
@@ -2254,6 +2701,12 @@ function handleRealtimeChange(table, payload) {
         changed = true;
       }
     }
+  } else if (DOC_BY_TABLE[table]) {
+    const def = DOC_BY_TABLE[table];
+    if (docLoaded[def.key]) {
+      summary = applyDocRealtime(def, eventType, newRec, oldRec);
+      changed = !!summary;
+    }
   } else if (table === 'settings') {
     if (newRec && newRec.id === 'global') {
       const locData = newRec.locations;
@@ -2267,8 +2720,7 @@ function handleRealtimeChange(table, payload) {
         if (locData.rolePermissions) db.settings.rolePermissions = locData.rolePermissions;
         if (locData.userRoleOverrides) db.settings.userRoleOverrides = locData.userRoleOverrides;
         if (Array.isArray(locData.knownUsers)) db.settings.knownUsers = locData.knownUsers;
-        if (Array.isArray(locData.onboarding)) db.onboarding = locData.onboarding;
-        if (Array.isArray(locData.tickets)) db.tickets = locData.tickets;
+        if (locData.docsMigrated) db.settings.docsMigrated = true;
       }
       if (newRec.org) db.settings.org = newRec.org;
       if (newRec.engineer) db.settings.engineer = newRec.engineer;
@@ -2311,6 +2763,7 @@ async function persist() {
   try {
     db.savedAt = new Date().toISOString();
     await IDB.set('db', db);
+    await saveSyncQueue();
     let where = 'browser';
     if (fileHandle && fileOk) {
       const w = await fileHandle.createWritable(); await w.write(JSON.stringify(db)); await w.close();
@@ -2367,7 +2820,7 @@ function toast(msg, cls = '') { const t = document.createElement('div'); t.class
 const badge = (t, cls = '') => t ? `<span class="badge ${cls}">${esc(t)}</span>` : '';
 const statusBadge = s => badge(s, STATUS_CLS[s] || '');
 const empStatusBadge = s => badge(s || 'Active', EMP_STATUS_CLS[s || 'Active'] || '');
-const tagPill = a => `<span class="tagpill" data-act="open-asset" data-id="${a.id}" title="${esc(a.type + ' ' + (a.make || ''))}">${TYPE_ICON[a.type] || '📦'} ${esc(a.tag)}</span>`;
+const tagPill = a => `<span class="tagpill" data-act="open-asset" data-id="${esc(a.id)}" title="${esc(a.type + ' ' + (a.make || ''))}">${TYPE_ICON[a.type] || '📦'} ${esc(a.tag)}</span>`;
 
 function modal(title, body, buttons, size = '') {
   const root = document.createElement('div'); root.className = 'modal-back';
@@ -2722,7 +3175,7 @@ function filteredAssets() {
     && (!st.os || osFamily(a.os) === st.os) && (!st.q || matchQ(hayAsset(a), st.q)));
 }
 const LISTS = {};
-LISTS.assets = () => { $('#list').innerHTML = tableHTML('assets', ASSET_COLS, sortRows('assets', filteredAssets(), ASSET_COLS), a => `data-act="open-asset" data-id="${a.id}"`); };
+LISTS.assets = () => { $('#list').innerHTML = tableHTML('assets', ASSET_COLS, sortRows('assets', filteredAssets(), ASSET_COLS), a => `data-act="open-asset" data-id="${esc(a.id)}"`); };
 
 PAGES.employees = () => {
   const st = ui.employees;
@@ -2799,7 +3252,7 @@ function filteredEmps() {
 }
 LISTS.employees = () => { 
   const cols = getEmpCols();
-  $('#list').innerHTML = tableHTML('employees', cols, sortRows('employees', filteredEmps(), cols), e => `data-act="open-emp" data-id="${e.id}"`); 
+  $('#list').innerHTML = tableHTML('employees', cols, sortRows('employees', filteredEmps(), cols), e => `data-act="open-emp" data-id="${esc(e.id)}"`); 
 };
 
 PAGES.software = () => {
@@ -2823,7 +3276,7 @@ const SW_COLS = [
 LISTS.software = () => {
   const st = ui.software;
   const rows = db.software.filter(s => (!st.lic || s.licenseType === st.lic) && (!st.q || matchQ(low(Object.values(s).join(' ')), st.q)));
-  $('#list').innerHTML = tableHTML('software', SW_COLS, sortRows('software', rows, SW_COLS), s => `data-act="open-sw" data-id="${s.id}"`);
+  $('#list').innerHTML = tableHTML('software', SW_COLS, sortRows('software', rows, SW_COLS), s => `data-act="open-sw" data-id="${esc(s.id)}"`);
 };
 
 PAGES.maintenance = () => {
@@ -2845,7 +3298,7 @@ const MAINT_COLS = [
 LISTS.maintenance = () => {
   const st = ui.maintenance;
   const rows = db.maint.filter(m => (!st.type || m.type === st.type) && (!st.q || matchQ(low(Object.values(m).join(' ')), st.q)));
-  $('#list').innerHTML = tableHTML('maintenance', MAINT_COLS, sortRows('maintenance', rows, MAINT_COLS), m => `data-act="edit-maint" data-id="${m.id}"`);
+  $('#list').innerHTML = tableHTML('maintenance', MAINT_COLS, sortRows('maintenance', rows, MAINT_COLS), m => `data-act="edit-maint" data-id="${esc(m.id)}"`);
 };
 
 PAGES.history = () => {
@@ -2956,11 +3409,11 @@ const TICKET_COLS = [
       const isFinished = t.status === 'Resolved' || t.status === 'Closed';
       const isIT = canDo('canAssignTicket') || canDo('canResolveTicket') || isITAdmin();
       if (!isIT) {
-        return `<button class="btn sm" data-act="open-ticket" data-id="${t.id}">👁️ View Status</button>`;
+        return `<button class="btn sm" data-act="open-ticket" data-id="${esc(t.id)}">👁️ View Status</button>`;
       }
       return isFinished
-        ? `<button class="btn sm" data-act="open-ticket" data-id="${t.id}">View Details</button>`
-        : `<button class="btn sm primary" data-act="open-ticket" data-id="${t.id}">⚡ Process / Assign</button>`;
+        ? `<button class="btn sm" data-act="open-ticket" data-id="${esc(t.id)}">View Details</button>`
+        : `<button class="btn sm primary" data-act="open-ticket" data-id="${esc(t.id)}">⚡ Process / Assign</button>`;
     }
   }
 ];
@@ -3002,7 +3455,7 @@ function filteredTickets() {
 
 LISTS.tickets = () => {
   const rows = sortRows('tickets', filteredTickets(), TICKET_COLS);
-  $('#list').innerHTML = tableHTML('tickets', TICKET_COLS, rows, t => `data-act="open-ticket" data-id="${t.id}"`);
+  $('#list').innerHTML = tableHTML('tickets', TICKET_COLS, rows, t => `data-act="open-ticket" data-id="${esc(t.id)}"`);
 };
 
 PAGES.tickets = () => {
@@ -3296,9 +3749,10 @@ function raiseTicketModal(preset = {}) {
           if (a) assetDetails = `${a.type} ${a.make || ''} ${a.model || ''} (S/N: ${a.serialNo || '—'})`;
         }
 
-        const tckNum = db.tickets.length 
-          ? Math.max(...db.tickets.map(t => +(String(t.id).replace(/\D/g, '')) || 1000)) + 1 
+        const localNext = db.tickets.length
+          ? Math.max(...db.tickets.map(t => +(String(t.id).replace(/\D/g, '').slice(0, 7)) || 1000)) + 1
           : 1001;
+        const tckNum = await nextTicketNo(localNext);   // server-issued, collision-free
 
         const ticket = {
           id: 'TCK-' + tckNum,
@@ -3331,7 +3785,6 @@ function raiseTicketModal(preset = {}) {
 
         if (!Array.isArray(db.tickets)) db.tickets = [];
         db.tickets.unshift(ticket);
-        dirtyQueue.settings = true;
         save();
         updateTicketBadge();
         log(ticket.id, 'Ticket Raised', `${ticket.title} [${ticket.priority}]`, [ticket.empName, ticket.assetTag]);
@@ -3432,7 +3885,7 @@ function processTicketModal(ticket) {
           <div style="font-size:12.5px">
             <span class="muted">Hardware:</span> <b>💻 ${esc(ticket.assetTag)}</b> ${asset ? `· ${esc(asset.type)} ${esc(asset.make || '')} ${esc(asset.model || '')}` : esc(ticket.assetDetails || '')}
           </div>
-          ${asset ? `<button type="button" class="btn sm" data-act="open-asset" data-id="${asset.id}">Inspect Asset</button>` : ''}
+          ${asset ? `<button type="button" class="btn sm" data-act="open-asset" data-id="${esc(asset.id)}">Inspect Asset</button>` : ''}
         </div>
       ` : ''}
 
@@ -3549,7 +4002,6 @@ function processTicketModal(ticket) {
           });
         }
 
-        dirtyQueue.settings = true;
         save();
         updateTicketBadge();
         log(ticket.id, `Ticket ${newStatus}`, `${ticket.title} (${newAssignee})`, [ticket.empName, newAssignee]);
@@ -3620,8 +4072,8 @@ const ONBOARD_COLS = [
   { k: 'proposedEmail', l: 'Work Email', render: r => r.createdEmail ? `<b class="mono" style="color:var(--ok)">${esc(r.createdEmail)}</b>` : `<span class="mono muted">${esc(r.proposedEmail || 'Not created yet')}</span>` },
   { k: 'status', l: 'Status', render: r => badge(r.status || 'Pending', ONBOARD_STATUS_CLS[r.status || 'Pending']) },
   { k: 'action', l: 'Action', sortVal: () => 0, render: r => r.status === 'Completed' 
-      ? `<button class="btn sm" data-act="open-onboard" data-id="${r.id}">View / Handover</button>` 
-      : `<button class="btn sm primary" data-act="open-onboard" data-id="${r.id}">⚡ Process Email</button>` 
+      ? `<button class="btn sm" data-act="open-onboard" data-id="${esc(r.id)}">View / Handover</button>` 
+      : `<button class="btn sm primary" data-act="open-onboard" data-id="${esc(r.id)}">⚡ Process Email</button>` 
   }
 ];
 
@@ -3641,7 +4093,7 @@ function filteredOnboarding() {
 
 LISTS.onboarding = () => {
   const rows = sortRows('onboarding', filteredOnboarding(), ONBOARD_COLS);
-  $('#list').innerHTML = tableHTML('onboarding', ONBOARD_COLS, rows, r => `data-act="open-onboard" data-id="${r.id}"`);
+  $('#list').innerHTML = tableHTML('onboarding', ONBOARD_COLS, rows, r => `data-act="open-onboard" data-id="${esc(r.id)}"`);
 };
 
 PAGES.onboarding = () => {
@@ -3807,7 +4259,6 @@ function requestEmailModal(preset = {}) {
 
         if (!Array.isArray(db.onboarding)) db.onboarding = [];
         db.onboarding.unshift(req);
-        dirtyQueue.settings = true;
         save();
         updateEmailTaskBadge();
         log(req.name, 'Email requested by HR', `Assigned to: ${req.assignedTo} (${req.priority}) [${req.company}]`, [req.name, req.assignedTo, req.personalEmail]);
@@ -4001,7 +4452,6 @@ Please share these credentials with the employee. They will be prompted to chang
       onClick: async () => {
         if (!(await confirmBox('Delete request?', `Delete onboarding request for <b>${esc(req.name)}</b>?`, 'Delete', 'danger'))) return false;
         db.onboarding = (db.onboarding || []).filter(x => x.id !== req.id);
-        dirtyQueue.settings = true;
         save();
         updateEmailTaskBadge();
         toast('Request deleted', 'ok');
@@ -4146,7 +4596,6 @@ function handoverWithSigModal(emp, asset = null) {
           log(a.tag, 'Signed Handover', `Digitally signed by ${e.name} (${e.empCode || ''})`, [e.name, e.email, e.empCode]);
         });
 
-        dirtyQueue.settings = true;
         save();
         toast('✅ Digital handover successfully saved!', 'ok');
         changed();
@@ -4646,7 +5095,7 @@ PAGES.issues = () => {
   const g = [...groups].sort((a, b) => order[a[1][0].sev] - order[b[1][0].sev] || b[1].length - a[1].length);
   $('#main').innerHTML = `<div class="page-head"><div><h1>Data Issues</h1><p class="sub">Automatic checks for mistakes and risks in your data. Click any line to open and fix it.</p></div></div>
    ${g.length ? g.map(([cat, list]) => `<details class="issue" ${list[0].sev === 'err' ? 'open' : ''}><summary>${badge(list[0].sev === 'err' ? 'Critical' : list[0].sev === 'warn' ? 'Warning' : 'Info', list[0].sev === 'err' ? 'b-err' : list[0].sev === 'warn' ? 'b-warn' : 'b-info')} ${esc(cat)} <span class="muted">(${list.length})</span></summary>
-     <div class="rows">${list.slice(0, 300).map(i => `<div data-act="${i.act}" data-id="${i.id}">${esc(i.text)}</div>`).join('')}</div></details>`).join('') : '<div class="okbox">No issues found 🎉</div>'}`;
+     <div class="rows">${list.slice(0, 300).map(i => `<div data-act="${i.act}" data-id="${esc(i.id)}">${esc(i.text)}</div>`).join('')}</div></details>`).join('') : '<div class="okbox">No issues found 🎉</div>'}`;
 };
 
 // ---------------- drawer: employee / asset / software ----------------
@@ -4691,31 +5140,31 @@ function showEmp(id) {
       ${canDo('canAssignAsset') ? `<button class="btn primary sm" data-act="assign" data-emp="${e.id}">+ Assign asset</button>` : ''}
       ${canDo('canAssignAsset') ? `<button class="btn sm" data-act="bulk-assign" data-emp="${e.id}">📦 Bulk Assign</button>` : ''}
       ${canDo('canManageSoftware') ? `<button class="btn sm" data-act="assign-sw" data-emp="${e.id}">+ Assign software</button>` : ''}
-      ${canDo('canAddEditEmp') ? `<button class="btn ${!canDo('canAssignAsset') ? 'primary' : ''} sm" data-act="edit-emp" data-id="${e.id}">✎ Edit</button>` : ''}
+      ${canDo('canAddEditEmp') ? `<button class="btn ${!canDo('canAssignAsset') ? 'primary' : ''} sm" data-act="edit-emp" data-id="${esc(e.id)}">✎ Edit</button>` : ''}
       ${isITAdmin() ? (isITMember 
         ? `<button class="btn sm" data-act="del-it-member" data-val="${esc(matchedIT)}" title="Currently in IT Team (Click to remove)" style="color:var(--ok)">✔ IT Person</button>` 
         : `<button class="btn sm" data-act="add-emp-to-it" data-name="${esc(e.name)}" title="Add this employee as an IT Team Person">🛠️ + Add to IT Team</button>`
       ) : ''}
-      ${isITAdmin() && e.email ? `<button class="btn sm" data-act="invite-emp-user" data-id="${e.id}" title="Invite this employee to Portal (Email + WhatsApp)">✉️ Invite to Portal</button>` : ''}
+      ${isITAdmin() && e.email ? `<button class="btn sm" data-act="invite-emp-user" data-id="${esc(e.id)}" title="Invite this employee to Portal (Email + WhatsApp)">✉️ Invite to Portal</button>` : ''}
       ${canDo('canAssignAsset') ? `<button class="btn sm" data-act="handover-sig" data-emp="${e.id}">✍ E-Handover</button>` : ''}
       ${canDo('canAssignAsset') ? `<button class="btn sm" data-act="print-handover" data-emp="${e.id}">🖨 Handover form</button>` : ''}
-      ${(e.status || 'Active') !== 'Exited' ? `<button class="btn sm" data-act="offboard-wizard" data-id="${e.id}">${canDo('canAssignAsset') ? '🚪 Exit Clearance' : '🚪 Mark Exited'}</button>` : `<button class="btn sm" data-act="print-clearance" data-id="${e.id}">🖨 Clearance letter</button>`}
-      ${canDo('canDelete') ? `<button class="btn sm danger" data-act="del-emp" data-id="${e.id}">Delete</button>` : ''}
+      ${(e.status || 'Active') !== 'Exited' ? `<button class="btn sm" data-act="offboard-wizard" data-id="${esc(e.id)}">${canDo('canAssignAsset') ? '🚪 Exit Clearance' : '🚪 Mark Exited'}</button>` : `<button class="btn sm" data-act="print-clearance" data-id="${esc(e.id)}">🖨 Clearance letter</button>`}
+      ${canDo('canDelete') ? `<button class="btn sm danger" data-act="del-emp" data-id="${esc(e.id)}">Delete</button>` : ''}
     </div>
     ${kvGrid([['Email', esc(e.email)], ['Phone', esc(e.phone)], ['Location', esc(e.location)], ['Company / Payroll', esc(e.company)],
       ...dateKVs, ['Band', esc(e.band)], ['Notes', esc(e.notes)],
       ...((db.settings?.customEmpFields || []).map(cf => [cf.l, esc(e[cf.k])]))])}
     ${canDo('canViewAssetsInEmp') ? `
     <div class="section"><h4>Assets held (${assets.length})</h4>
-      ${assets.map(a => `<div class="asset-card"><span class="ic">${TYPE_ICON[a.type] || '📦'}</span><div class="grow" data-act="open-asset" data-id="${a.id}">
+      ${assets.map(a => `<div class="asset-card"><span class="ic">${TYPE_ICON[a.type] || '📦'}</span><div class="grow" data-act="open-asset" data-id="${esc(a.id)}">
          <b>${esc(a.tag)}</b> · ${esc(a.type)} ${statusBadge(a.status)}<div class="muted">${esc([a.make, a.model, a.processor, a.ram, a.storage, a.os, a.simNumber, a.imei].filter(Boolean).join(' · '))}</div>
          <div class="muted">Since ${esc(fmtDate(a.allocatedDate) || '—')}${a.accessories ? ' · ' + esc(a.accessories) : ''}</div></div>
-         ${canDo('canAssignAsset') ? `<button class="btn sm" data-act="return" data-id="${a.id}">Return</button>` : ''}</div>`).join('') || '<div class="muted">No assets assigned.</div>'}
+         ${canDo('canAssignAsset') ? `<button class="btn sm" data-act="return" data-id="${esc(a.id)}">Return</button>` : ''}</div>`).join('') || '<div class="muted">No assets assigned.</div>'}
     </div>
     <div class="section"><h4>Software (${sw.length})</h4>
-      ${sw.map(x => { const s = IX.swId.get(x.swId); return `<div class="asset-card"><span class="ic">🧩</span><div class="grow" data-act="open-sw" data-id="${x.swId}"><b>${esc(s ? s.name : '(deleted)')}</b> ${s ? badge(s.licenseType) : ''}<div class="muted">${esc([x.tag, x.account, fmtDate(x.date)].filter(Boolean).join(' · '))}</div></div>${canDo('canManageSoftware') ? `<button class="btn sm" data-act="unassign-sw" data-id="${x.id}">Remove</button>` : ''}</div>`; }).join('') || '<div class="muted">No software recorded.</div>'}
+      ${sw.map(x => { const s = IX.swId.get(x.swId); return `<div class="asset-card"><span class="ic">🧩</span><div class="grow" data-act="open-sw" data-id="${x.swId}"><b>${esc(s ? s.name : '(deleted)')}</b> ${s ? badge(s.licenseType) : ''}<div class="muted">${esc([x.tag, x.account, fmtDate(x.date)].filter(Boolean).join(' · '))}</div></div>${canDo('canManageSoftware') ? `<button class="btn sm" data-act="unassign-sw" data-id="${esc(x.id)}">Remove</button>` : ''}</div>`; }).join('') || '<div class="muted">No software recorded.</div>'}
     </div>
-    ${maint.length ? `<div class="section"><h4>Maintenance (${maint.length})</h4>${maint.map(m => `<div class="list-item" data-act="edit-maint" data-id="${m.id}">${badge(m.type, 'b-info')} ${esc(m.tag)} ${esc([m.before, m.after ? '→ ' + m.after : ''].join(' '))}<span class="when">${esc(fmtDate(m.date))}</span></div>`).join('')}</div>` : ''}
+    ${maint.length ? `<div class="section"><h4>Maintenance (${maint.length})</h4>${maint.map(m => `<div class="list-item" data-act="edit-maint" data-id="${esc(m.id)}">${badge(m.type, 'b-info')} ${esc(m.tag)} ${esc([m.before, m.after ? '→ ' + m.after : ''].join(' '))}<span class="when">${esc(fmtDate(m.date))}</span></div>`).join('')}</div>` : ''}
     <div class="section"><h4>Timeline</h4>${timelineHTML(hist)}</div>` : ''}
   `);
 }
@@ -4728,7 +5177,7 @@ function showAsset(id) {
   const sw = db.swAssign.filter(x => normTag(x.tag) === normTag(a.tag));
   const held = daysSince(a.allocatedDate);
   const holderCard = hasHolder(a) ? `<div class="holder"><div class="avatar">${esc(initials(holderName(a)))}</div><div style="flex:1">
-      <b ${h ? `data-act="open-emp" data-id="${h.id}" style="cursor:pointer;color:var(--accent)"` : ''}>${esc(holderName(a))}</b> ${h ? empStatusBadge(h.status) : badge('Not in employee master', 'b-warn')}
+      <b ${h ? `data-act="open-emp" data-id="${esc(h.id)}" style="cursor:pointer;color:var(--accent)"` : ''}>${esc(holderName(a))}</b> ${h ? empStatusBadge(h.status) : badge('Not in employee master', 'b-warn')}
       <div class="muted">${esc([h ? h.empCode : a.empCode, h ? h.email : a.holderEmail, h ? h.designation : '', h ? h.department : a.department].filter(Boolean).join(' · '))}</div>
       <div class="muted">Allocated ${esc(fmtDate(a.allocatedDate) || '—')}${held !== null ? ` · held for ${held} days` : ''}</div></div></div>`
     : `<div class="holder"><div class="avatar">📦</div><div><b>Not assigned</b><div class="muted">${esc(a.status)}${a.location ? ' · ' + esc(a.location) : ''}</div></div></div>`;
@@ -4737,15 +5186,15 @@ function showAsset(id) {
      <div class="muted">${esc(a.type)} · ${esc(norm((a.make || '') + ' ' + (a.model || '')))}</div><div style="margin-top:4px">${statusBadge(a.status)} ${a.osLicense ? badge('OS: ' + a.osLicense, /not/i.test(a.osLicense) ? 'b-err' : '') : ''}</div></div></div>
    <div class="d-actions">
      ${canDo('canAssignAsset') ? `<button class="btn primary sm" data-act="assign" data-asset="${a.id}">${hasHolder(a) ? '⇄ Transfer' : '+ Assign'}</button>` : ''}
-     ${hasHolder(a) && canDo('canAssignAsset') ? `<button class="btn sm" data-act="return" data-id="${a.id}">↩ Return to stock</button>` : ''}
-     <button class="btn sm" data-act="print-qr" data-id="${a.id}">🏷️ QR Sticker</button>
-     ${canDo('canAddEditAsset') ? `<button class="btn sm" data-act="status" data-id="${a.id}">Change status</button>` : ''}
-     ${canDo('canAddEditAsset') ? `<button class="btn sm" data-act="edit-asset" data-id="${a.id}">✎ Edit</button>` : ''}
+     ${hasHolder(a) && canDo('canAssignAsset') ? `<button class="btn sm" data-act="return" data-id="${esc(a.id)}">↩ Return to stock</button>` : ''}
+     <button class="btn sm" data-act="print-qr" data-id="${esc(a.id)}">🏷️ QR Sticker</button>
+     ${canDo('canAddEditAsset') ? `<button class="btn sm" data-act="status" data-id="${esc(a.id)}">Change status</button>` : ''}
+     ${canDo('canAddEditAsset') ? `<button class="btn sm" data-act="edit-asset" data-id="${esc(a.id)}">✎ Edit</button>` : ''}
      ${canDo('canManageMaint') ? `<button class="btn sm" data-act="add-maint" data-tag="${esc(a.tag)}">🛠 Maintenance</button>` : ''}
      ${hasHolder(a) && h ? `<button class="btn sm" data-act="handover-sig" data-emp="${h.id}" data-asset="${a.id}">✍ E-Handover</button>` : ''}
      ${hasHolder(a) && h ? `<button class="btn sm" data-act="print-handover" data-emp="${h.id}" data-asset="${a.id}">🖨 Handover</button>` : ''}
-     ${canDo('canAddEditAsset') ? `<button class="btn sm" data-act="dup-asset" data-id="${a.id}">⧉ Copy as new</button>` : ''}
-     ${canDo('canDelete') ? `<button class="btn sm danger" data-act="del-asset" data-id="${a.id}">Delete</button>` : ''}
+     ${canDo('canAddEditAsset') ? `<button class="btn sm" data-act="dup-asset" data-id="${esc(a.id)}">⧉ Copy as new</button>` : ''}
+     ${canDo('canDelete') ? `<button class="btn sm danger" data-act="del-asset" data-id="${esc(a.id)}">Delete</button>` : ''}
    </div>
    <div class="section"><h4>Current holder</h4>${holderCard}</div>
    <div class="section"><h4>Specifications</h4>${kvGrid([['Serial No', esc(a.serialNo)], ['Hostname', esc(a.hostname)], ['Processor', esc(a.processor)], ['RAM', esc(a.ram)], ['Storage', esc(a.storage)],
@@ -4754,7 +5203,7 @@ function showAsset(id) {
      ['Purchase', esc(fmtDate(a.purchaseDate))], ['Warranty ends', esc(fmtDate(a.warrantyEnd))], ['Cost', a.cost ? '₹ ' + Number(a.cost).toLocaleString('en-IN') : ''], ['Book value (est.)', a.cost ? '₹ ' + calcAssetValuation(a).bookValue.toLocaleString('en-IN') : ''], ['Account ID', esc(a.adobeId)], ['Extra', esc(a.extra)], ['Remarks', esc(a.remarks)],
      ...((db.settings?.customAssetFields || []).map(cf => [cf.l, esc(a[cf.k])]))])}</div>
    ${sw.length ? `<div class="section"><h4>Software on this device</h4>${sw.map(x => { const s = IX.swId.get(x.swId); return `<div class="list-item" data-act="open-sw" data-id="${x.swId}">🧩 ${esc(s ? s.name : '?')} ${s ? badge(s.licenseType) : ''}</div>`; }).join('')}</div>` : ''}
-   <div class="section"><h4>Maintenance (${maint.length})</h4>${maint.map(m => `<div class="list-item" data-act="edit-maint" data-id="${m.id}">${badge(m.type, 'b-info')} ${esc([m.before, m.added ? '+' + m.added : '', m.after ? '→ ' + m.after : '', m.notes].filter(Boolean).join(' '))}<span class="when">${esc(fmtDate(m.date))}</span></div>`).join('') || '<div class="muted">None</div>'}</div>
+   <div class="section"><h4>Maintenance (${maint.length})</h4>${maint.map(m => `<div class="list-item" data-act="edit-maint" data-id="${esc(m.id)}">${badge(m.type, 'b-info')} ${esc([m.before, m.added ? '+' + m.added : '', m.after ? '→ ' + m.after : '', m.notes].filter(Boolean).join(' '))}<span class="when">${esc(fmtDate(m.date))}</span></div>`).join('') || '<div class="muted">None</div>'}</div>
    <div class="section"><h4>Ownership history</h4>${timelineHTML(hist)}</div>`);
 }
 
@@ -4768,11 +5217,11 @@ function showSw(id) {
    ${s.licenseType === 'Pirated' ? '<div class="warnbox">⚠ Pirated / cracked software is a legal and security risk. Plan a licensed or open-source replacement.</div>' : ''}
    <div class="d-actions">
      ${canDo('canManageSoftware') ? `<button class="btn primary sm" data-act="assign-sw" data-sw="${s.id}">+ Assign to employee</button>` : ''}
-     ${canDo('canManageSoftware') ? `<button class="btn sm" data-act="edit-sw" data-id="${s.id}">✎ Edit</button>` : ''}
-     ${canDo('canDelete') ? `<button class="btn sm danger" data-act="del-sw" data-id="${s.id}">Delete</button>` : ''}
+     ${canDo('canManageSoftware') ? `<button class="btn sm" data-act="edit-sw" data-id="${esc(s.id)}">✎ Edit</button>` : ''}
+     ${canDo('canDelete') ? `<button class="btn sm danger" data-act="del-sw" data-id="${esc(s.id)}">Delete</button>` : ''}
    </div>
    ${kvGrid([['Vendor', esc(s.vendor)], ['Seats', `${list.length}${s.totalSeats ? ' used of ' + esc(s.totalSeats) : ' used'}`], ['Cost', s.cost ? '₹ ' + esc(s.cost) : ''], ['Renewal', esc(fmtDate(s.expiry))], ['Departments', esc(s.departments)], ['Notes', esc(s.notes)]])}
-   <div class="section"><h4>Assigned to (${list.length})</h4>${list.map(x => { const e = IX.empId.get(x.empId); return `<div class="asset-card"><span class="ic">👤</span><div class="grow" ${e ? `data-act="open-emp" data-id="${e.id}"` : ''}><b>${esc(e ? e.name : x.name || '?')}</b><div class="muted">${esc([e && e.empCode, x.tag, x.account, fmtDate(x.date)].filter(Boolean).join(' · '))}</div></div>${canDo('canManageSoftware') ? `<button class="btn sm" data-act="unassign-sw" data-id="${x.id}">Remove</button>` : ''}</div>`; }).join('') || '<div class="muted">Nobody yet.</div>'}</div>`);
+   <div class="section"><h4>Assigned to (${list.length})</h4>${list.map(x => { const e = IX.empId.get(x.empId); return `<div class="asset-card"><span class="ic">👤</span><div class="grow" ${e ? `data-act="open-emp" data-id="${esc(e.id)}"` : ''}><b>${esc(e ? e.name : x.name || '?')}</b><div class="muted">${esc([e && e.empCode, x.tag, x.account, fmtDate(x.date)].filter(Boolean).join(' · '))}</div></div>${canDo('canManageSoftware') ? `<button class="btn sm" data-act="unassign-sw" data-id="${esc(x.id)}">Remove</button>` : ''}</div>`; }).join('') || '<div class="muted">Nobody yet.</div>'}</div>`);
 }
 
 // ---------------- actions ----------------
@@ -5097,7 +5546,7 @@ function printClearance(e) {
 
 // ---------------- export ----------------
 function download(name, content, type = 'text/plain') { const b = new Blob([content], { type }); const u = URL.createObjectURL(b); const a = document.createElement('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
-function toCSV(rows, cols) { const q = v => { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }; return '﻿' + [cols.map(c => q(c[0])).join(','), ...rows.map(r => cols.map(c => q(typeof c[1] === 'function' ? c[1](r) : r[c[1]])).join(','))].join('\r\n'); }
+function toCSV(rows, cols) { const q = v => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v) && !/^[+-]?[\d\s().,-]+$/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }; return '﻿' + [cols.map(c => q(c[0])).join(','), ...rows.map(r => cols.map(c => q(typeof c[1] === 'function' ? c[1](r) : r[c[1]])).join(','))].join('\r\n'); }
 const CSV_ASSET = [['Asset Tag', 'tag'], ['Type', 'type'], ['Status', 'status'], ['Make', 'make'], ['Model', 'model'], ['Serial No', 'serialNo'], ['Hostname', 'hostname'], ['Processor', 'processor'], ['RAM', 'ram'], ['Storage', 'storage'], ['OS', 'os'], ['OS Licence', 'osLicense'], ['Domain Join', 'domainJoin'], ['IMEI', 'imei'], ['SIM', 'simNumber'], ['Screen Tag', 'screenTag'], ['Accessories', 'accessories'], ['Emp Code', 'empCode'], ['Holder', a => holderName(a)], ['Holder Email', 'holderEmail'], ['Department', a => (holderOf(a) || a).department], ['Allocated Date', 'allocatedDate'], ['Location', 'location'], ['Condition', 'condition'], ['Physical', 'physical'], ['Engineer', 'engineer'], ['Vendor', 'vendor'], ['Purchase Date', 'purchaseDate'], ['Warranty End', 'warrantyEnd'], ['Cost', 'cost'], ['Account ID', 'adobeId'], ['Backup', 'qsync'], ['Extra', 'extra'], ['Remarks', 'remarks']];
 const CSV_EMP = [['EmpCode', 'empCode'], ['Name', 'name'], ['Email', 'email'], ['Phone', 'phone'], ['Designation', 'designation'], ['Department', 'department'], ['Location', 'location'], ['Company', 'company'], ['Date of Joining', 'doj'], ['Band', 'band'], ['Status', 'status'], ['Exit Date', 'exitDate'], ['Assets', e => assetsOf(e).map(a => a.tag).join(' ')], ['Notes', 'notes']];
 
@@ -5448,7 +5897,7 @@ PAGES.settings = () => {
       <div>
         ${pendingEmails ? `<div class="list-item" data-act="nav" data-page="onboarding">${badge('Email Task', 'b-warn')} <b>${pendingEmails}</b> new joiner email request(s) awaiting IT action</div>` : ''}
         ${pirated.length ? `<div class="list-item" data-act="nav" data-page="software" data-f='{"lic":"Pirated"}'>${badge('Licence', 'b-err')} <b>${pirated.length}</b> pirated / unlicensed software in use</div>` : ''}
-        ${critIssues.slice(0, 6).map(i => `<div class="list-item" data-act="${i.act}" data-id="${i.id}">${badge(i.cat.split(' ')[0], 'b-err')} ${esc(i.text)}</div>`).join('')}
+        ${critIssues.slice(0, 6).map(i => `<div class="list-item" data-act="${i.act}" data-id="${esc(i.id)}">${badge(i.cat.split(' ')[0], 'b-err')} ${esc(i.text)}</div>`).join('')}
         ${!pirated.length && !pendingEmails && !critIssues.length ? '<div class="muted" style="padding:16px 0;text-align:center;">No critical alerts 🎉 Everything is in order.</div>' : ''}
       </div>
       <div class="list-item" data-act="nav" data-page="issues" style="margin-top:12px;border-bottom:none;padding-bottom:0;"><a style="font-weight:600;color:var(--accent);">See all data issues →</a></div>
@@ -6133,9 +6582,9 @@ function globalSearch(q) {
   const sws = canSw ? db.software.filter(s => matchQ(low(s.name + ' ' + (s.category || '')), q)).slice(0, 5) : [];
   searchHits = [...emps.map(e => ['open-emp', e.id]), ...assets.map(a => ['open-asset', a.id]), ...sws.map(s => ['open-sw', s.id])];
   let h = '';
-  if (emps.length) h += `<div class="sr-group">Employees</div>` + emps.map(e => `<div class="sr-item" data-act="open-emp" data-id="${e.id}"><div class="avatar" style="width:34px;height:34px;font-size:13px;border-radius:9px">${esc(initials(e.name))}</div><div style="min-width:0"><div class="t">${esc(e.name)} <span class="muted mono">${esc(e.empCode || '')}</span> ${e.status && e.status !== 'Active' ? empStatusBadge(e.status) : ''}</div><div class="s">${esc([e.designation, e.department, e.email].filter(Boolean).join(' · '))}</div>${canViewEmpAssets ? `<div>${assetsOf(e).map(a => `${TYPE_ICON[a.type] || ''} ${esc(a.tag)}`).join('  ') || '<span class="s">no assets</span>'}</div>` : ''}</div></div>`).join('');
-  if (assets.length) h += `<div class="sr-group">Assets</div>` + assets.map(a => `<div class="sr-item" data-act="open-asset" data-id="${a.id}"><span style="font-size:22px">${TYPE_ICON[a.type] || '📦'}</span><div><div class="t">${esc(a.tag)} <span class="s">${esc(a.type)} · ${esc(norm((a.make || '') + ' ' + (a.model || '')))}</span> ${statusBadge(a.status)}</div><div class="s">${hasHolder(a) ? '👤 ' + esc(holderName(a)) + ' · ' + esc((holderOf(a) || a).department || '') : 'Not assigned'}${a.serialNo ? ' · S/N ' + esc(a.serialNo) : ''}${a.simNumber ? ' · SIM ' + esc(a.simNumber) : ''}</div></div></div>`).join('');
-  if (sws.length) h += `<div class="sr-group">Software</div>` + sws.map(s => `<div class="sr-item" data-act="open-sw" data-id="${s.id}">🧩 <div class="t">${esc(s.name)}</div> ${badge(s.licenseType)}</div>`).join('');
+  if (emps.length) h += `<div class="sr-group">Employees</div>` + emps.map(e => `<div class="sr-item" data-act="open-emp" data-id="${esc(e.id)}"><div class="avatar" style="width:34px;height:34px;font-size:13px;border-radius:9px">${esc(initials(e.name))}</div><div style="min-width:0"><div class="t">${esc(e.name)} <span class="muted mono">${esc(e.empCode || '')}</span> ${e.status && e.status !== 'Active' ? empStatusBadge(e.status) : ''}</div><div class="s">${esc([e.designation, e.department, e.email].filter(Boolean).join(' · '))}</div>${canViewEmpAssets ? `<div>${assetsOf(e).map(a => `${TYPE_ICON[a.type] || ''} ${esc(a.tag)}`).join('  ') || '<span class="s">no assets</span>'}</div>` : ''}</div></div>`).join('');
+  if (assets.length) h += `<div class="sr-group">Assets</div>` + assets.map(a => `<div class="sr-item" data-act="open-asset" data-id="${esc(a.id)}"><span style="font-size:22px">${TYPE_ICON[a.type] || '📦'}</span><div><div class="t">${esc(a.tag)} <span class="s">${esc(a.type)} · ${esc(norm((a.make || '') + ' ' + (a.model || '')))}</span> ${statusBadge(a.status)}</div><div class="s">${hasHolder(a) ? '👤 ' + esc(holderName(a)) + ' · ' + esc((holderOf(a) || a).department || '') : 'Not assigned'}${a.serialNo ? ' · S/N ' + esc(a.serialNo) : ''}${a.simNumber ? ' · SIM ' + esc(a.simNumber) : ''}</div></div></div>`).join('');
+  if (sws.length) h += `<div class="sr-group">Software</div>` + sws.map(s => `<div class="sr-item" data-act="open-sw" data-id="${esc(s.id)}">🧩 <div class="t">${esc(s.name)}</div> ${badge(s.licenseType)}</div>`).join('');
   box.innerHTML = h || `<div class="sr-item muted">${!canAssets ? 'No employee matches found.' : 'No match. Try a tag (LAP-578), Emp Code, name, serial, IMEI or SIM number.'}</div>`;
   box.hidden = false;
 }
@@ -6311,6 +6760,7 @@ function bindGlobal() {
       trackUserLogin(email);
       dirtyQueue.settings = true;
       save();
+      pushUserRole(email, role);
       updateAuthUI();
       render();
       toast(`Role updated to ${DEFAULT_ROLE_PERMS[role]?.name || role} for ${email}! 🔐`, 'ok');
@@ -6571,7 +7021,7 @@ function bindGlobal() {
         if (!e) return;
         const em = (e.email || '').toLowerCase().trim();
         const role = (db.settings.userRoleOverrides && db.settings.userRoleOverrides[em]) || 'employee';
-        const tempPass = 'TJ@' + Math.floor(1000 + Math.random() * 9000) + '#' + new Date().getFullYear().toString().slice(-2);
+        const tempPass = generateTempPassword();
         if (!db.settings.userRoleOverrides) db.settings.userRoleOverrides = {};
         db.settings.userRoleOverrides[em] = role;
         trackUserLogin(em);
@@ -6603,7 +7053,7 @@ function bindGlobal() {
           phone = emp.contact || emp.phone || '';
         }
         const name = emp ? emp.name : email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-        const tempPass = 'TJ@' + Math.floor(1000 + Math.random() * 9000) + '#' + new Date().getFullYear().toString().slice(-2);
+        const tempPass = generateTempPassword();
 
         if (!db.settings.userRoleOverrides) db.settings.userRoleOverrides = {};
         db.settings.userRoleOverrides[email] = role;
@@ -6622,11 +7072,11 @@ function bindGlobal() {
       case 'send-invite-user': {
         const email = norm(d.email || '').toLowerCase();
         if (!email) return;
-        const role = (db.settings.userRoleOverrides && db.settings.userRoleOverrides[email]) || (email.includes('hr') ? 'hr' : 'it_admin');
+        const role = (db.settings.userRoleOverrides && db.settings.userRoleOverrides[email]) || 'employee';
         const emp = (db.employees || []).find(e => (e.email || '').toLowerCase() === email);
         const name = emp ? emp.name : email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         const phone = (db.settings.userPhones && db.settings.userPhones[email]) || (emp ? (emp.contact || emp.phone || '') : '');
-        const tempPass = 'TJ@' + Math.floor(1000 + Math.random() * 9000) + '#' + new Date().getFullYear().toString().slice(-2);
+        const tempPass = generateTempPassword();
         showUserInviteModal(email, role, phone, name, tempPass);
         break;
       }
@@ -6636,6 +7086,7 @@ function bindGlobal() {
         if (db.settings.userRoleOverrides) {
           delete db.settings.userRoleOverrides[email];
         }
+        if (!isSuperAdminEmail(email)) dropUserRole(email);
         if (db.settings.userPhones) {
           delete db.settings.userPhones[email];
         }
@@ -7118,7 +7569,7 @@ async function init() {
     const refreshed = findUserByMobile(currentUser.phone);
     if (refreshed) currentUser = refreshed;
   }
-  if (currentUser && ((currentUser.email && (currentUser.email.toLowerCase().includes('vaseem') || currentUser.email === 'movaseem@tractorjunction.com')) || cleanPhone(currentUser.phone) === '8881709248')) {
+  if (currentUser && (isSuperAdminEmail(currentUser.email) || cleanPhone(currentUser.phone) === '8881709248')) {
     currentUser.role = 'it_admin';
   }
   updateAuthUI();

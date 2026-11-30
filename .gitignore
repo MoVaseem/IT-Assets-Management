@@ -1,0 +1,11 @@
+# Real company data (employee PII, asset inventory) - never commit / publish
+it-asset-data.json
+data-issues.csv
+import-problems.csv
+*.bak
+*.bak-*
+
+# Local backups / secrets
+_backup_pre_hardening/
+.env
+.env.*

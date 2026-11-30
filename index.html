@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 
 <head>
@@ -19,37 +19,45 @@
         <p class="auth-sub">IT Assets &amp; Employee Management System</p>
       </div>
 
-      <div class="auth-notice" style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);border-radius:10px;padding:12px 14px;margin-bottom:16px;text-align:left;display:flex;align-items:flex-start;gap:10px;">
-        <span style="font-size:18px;line-height:1.2;">🔒</span>
+      <div class="auth-notice"
+        style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);border-radius:10px;padding:12px 14px;margin-bottom:16px;text-align:left;display:flex;align-items:flex-start;gap:10px;">
+        <span style="font-size:18px;line-height:1.2;">ðŸ”’</span>
         <div style="font-size:12px;color:var(--text);line-height:1.45;">
           <b>Authorized Company Access Only</b><br>
-          <span style="color:var(--muted);font-size:11.5px;">Public registration is disabled. Only employees invited by IT Administrator can access this portal.</span>
+          <span style="color:var(--muted);font-size:11.5px;">Public registration is disabled. Only employees invited by
+            IT Administrator can access this portal.</span>
         </div>
       </div>
 
       <form id="auth-form" autocomplete="on">
         <div class="auth-field">
           <label>Work Email or Mobile Number</label>
-          <input type="text" id="auth-email" placeholder="name@tractorjunction.com or 10-digit mobile" required autocomplete="username">
+          <input type="text" id="auth-email" placeholder="name@tractorjunction.com or 10-digit mobile" required
+            autocomplete="username">
         </div>
 
         <div class="auth-field" id="pass-field-box">
           <label>Password</label>
           <div class="pass-wrap">
-            <input type="password" id="auth-password" placeholder="••••••••" required autocomplete="current-password">
-            <button type="button" id="toggle-auth-pass" class="pass-toggle" aria-label="Show password" title="Show / hide password">👁️</button>
+            <input type="password" id="auth-password" placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢" required autocomplete="current-password">
+            <button type="button" id="toggle-auth-pass" class="pass-toggle" aria-label="Show password"
+              title="Show / hide password">ðŸ‘ï¸</button>
           </div>
         </div>
 
-        <div id="forgot-pass-box" style="display:flex;justify-content:space-between;align-items:center;margin-top:-6px;margin-bottom:14px;">
+        <div id="forgot-pass-box"
+          style="display:flex;justify-content:space-between;align-items:center;margin-top:-6px;margin-bottom:14px;">
           <span style="font-size:11px;color:var(--muted);">Invite-only portal</span>
-          <button type="button" id="btn-forgot-password" style="background:none;border:none;color:var(--accent);font-size:12px;cursor:pointer;padding:0;">Forgot password / Need invite link?</button>
+          <button type="button" id="btn-forgot-password"
+            style="background:none;border:none;color:var(--accent);font-size:12px;cursor:pointer;padding:0;">Forgot
+            password / Need invite link?</button>
         </div>
 
         <div id="auth-error" class="auth-error" style="display:none;"></div>
         <div id="auth-success" class="auth-success" style="display:none;"></div>
 
-        <button type="submit" class="btn primary auth-submit-btn" id="auth-submit-btn" style="width:100%;">Sign In</button>
+        <button type="submit" class="btn primary auth-submit-btn" id="auth-submit-btn" style="width:100%;">Sign
+          In</button>
       </form>
     </div>
   </div>
@@ -58,20 +66,22 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand" data-act="nav" data-page="dashboard" title="Home / Dashboard" style="cursor:pointer">
         <span class="logo" id="brand-logo">IT</span>
-        <div><b id="org-name">TractorJunction · IT Assets</b><small id="org-sub">Assets · Employees · Software</small></div>
+        <div><b id="org-name">TractorJunction Â· IT Assets</b><small id="org-sub">Assets Â· Employees Â· Software</small>
+        </div>
       </div>
       <nav id="nav">
-        <a href="#/dashboard" data-page="dashboard"><i>📊</i><span>Dashboard</span></a>
-        <a href="#/tickets" data-page="tickets"><i>🎫</i><span>Helpdesk</span><em id="ticket-badge"></em></a>
-        <a href="#/onboarding" data-page="onboarding"><i>✉️</i><span>Email Requests</span><em id="email-req-count"></em></a>
-        <a href="#/employees" data-page="employees"><i>👥</i><span>Employees</span></a>
-        <a href="#/assets" data-page="assets"><i>💻</i><span>Assets</span></a>
-        <a href="#/software" data-page="software"><i>🧩</i><span>Software</span></a>
-        <a href="#/maintenance" data-page="maintenance"><i>🛠️</i><span>Maintenance</span></a>
-        <a href="#/history" data-page="history"><i>🕘</i><span>History</span></a>
-        <a href="#/issues" data-page="issues"><i>⚠️</i><span>Data Issues</span><em id="issue-count"></em></a>
-        <a href="#/import" data-page="import"><i>📥</i><span>Import / Export</span></a>
-        <a href="#/settings" data-page="settings"><i>⚙️</i><span>Settings</span></a>
+        <a href="#/dashboard" data-page="dashboard"><i>ðŸ“Š</i><span>Dashboard</span></a>
+        <a href="#/tickets" data-page="tickets"><i>ðŸŽ«</i><span>Helpdesk</span><em id="ticket-badge"></em></a>
+        <a href="#/onboarding" data-page="onboarding"><i>âœ‰ï¸</i><span>Email Requests</span><em
+            id="email-req-count"></em></a>
+        <a href="#/employees" data-page="employees"><i>ðŸ‘¥</i><span>Employees</span></a>
+        <a href="#/assets" data-page="assets"><i>ðŸ’»</i><span>Assets</span></a>
+        <a href="#/software" data-page="software"><i>ðŸ§©</i><span>Software</span></a>
+        <a href="#/maintenance" data-page="maintenance"><i>ðŸ› ï¸</i><span>Maintenance</span></a>
+        <a href="#/history" data-page="history"><i>ðŸ•˜</i><span>History</span></a>
+        <a href="#/issues" data-page="issues"><i>âš ï¸</i><span>Data Issues</span><em id="issue-count"></em></a>
+        <a href="#/import" data-page="import"><i>ðŸ“¥</i><span>Import / Export</span></a>
+        <a href="#/settings" data-page="settings"><i>âš™ï¸</i><span>Settings</span></a>
       </nav>
       <div class="user-card" id="user-card" hidden>
         <div class="user-avatar" id="user-avatar">U</div>
@@ -79,26 +89,30 @@
           <div class="user-email" id="user-email">user@company.com</div>
           <div class="user-role-badge role-it" id="user-role-badge">IT Admin</div>
         </div>
-        <button class="logout-btn" data-act="logout" title="Sign Out / Logout">🚪</button>
+        <button class="logout-btn" data-act="logout" title="Sign Out / Logout">ðŸšª</button>
       </div>
-      <div class="save-status" id="save-status">Loading…</div>
+      <div class="save-status" id="save-status">Loadingâ€¦</div>
     </aside>
 
     <div class="content">
       <header class="topbar">
-        <button class="icon-btn menu-btn" data-act="menu" title="Menu">☰</button>
+        <button class="icon-btn menu-btn" data-act="menu" title="Menu">â˜°</button>
         <div class="search">
-          <input id="gsearch" placeholder="Search employee, asset tag, serial, IMEI, SIM no, email…   (Ctrl+K)"
+          <input id="gsearch" placeholder="Search employee, asset tag, serial, IMEI, SIM no, emailâ€¦   (Ctrl+K)"
             autocomplete="off" spellcheck="false">
           <div id="search-results" class="search-results" hidden></div>
         </div>
-        <button class="btn" id="top-export" data-act="export-emps" hidden>⬇ Export CSV</button>
-        <button class="btn" id="top-email-req" data-act="nav" data-page="onboarding" title="View Email Creation Requests">✉️ Email Tasks <span id="top-email-count" class="top-badge"></span></button>
-        <button class="btn" id="top-ticket-btn" data-act="raise-ticket" title="Raise IT Helpdesk Ticket">🎫 Raise Ticket</button>
-        <button class="btn" data-act="req-email" title="HR: Request Work Email for New Joining">+ New Joining (HR)</button>
+        <button class="btn" id="top-export" data-act="export-emps" hidden>â¬‡ Export CSV</button>
+        <button class="btn" id="top-email-req" data-act="nav" data-page="onboarding"
+          title="View Email Creation Requests">âœ‰ï¸ Email Tasks <span id="top-email-count"
+            class="top-badge"></span></button>
+        <button class="btn" id="top-ticket-btn" data-act="raise-ticket" title="Raise IT Helpdesk Ticket">ðŸŽ« Raise
+          Ticket</button>
+        <button class="btn" data-act="req-email" title="HR: Request Work Email for New Joining">+ New Joining
+          (HR)</button>
         <button class="btn primary" data-act="add-asset">+ Asset</button>
         <button class="btn" data-act="add-emp">+ Employee</button>
-        <button class="icon-btn" data-act="theme" title="Light / dark theme">◐</button>
+        <button class="icon-btn" data-act="theme" title="Light / dark theme">â—</button>
       </header>
       <div id="banner"></div>
       <main id="main"></main>
@@ -108,16 +122,20 @@
   <div id="side-backdrop" hidden data-act="menu-close"></div>
   <div id="overlay" hidden data-act="close-drawer"></div>
   <aside id="drawer" aria-hidden="true">
-    <button class="icon-btn drawer-close" data-act="close-drawer" title="Close (Esc)">✕</button>
+    <button class="icon-btn drawer-close" data-act="close-drawer" title="Close (Esc)">âœ•</button>
     <div id="drawer-body"></div>
   </aside>
   <div id="modal-root"></div>
   <div id="toasts"></div>
   <div id="datalists"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
-  <script src="app.js?v=9"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"
+    integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o"
+    crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.4.4/build/qrcode.min.js"
+    integrity="sha384-0RsG1yo/crf/1Qc14sho26SXXOTngNCjgJw7fuvXBt9W/OChF/Ijx+aUuBDqQwEk"
+    crossorigin="anonymous"></script>
+  <script src="app.js?v=14"></script>
 </body>
 
 </html>
