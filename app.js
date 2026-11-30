@@ -250,9 +250,9 @@ const DEFAULT_IT_TEAM = [
 
 const DEFAULT_ROLE_PERMS = {
   it_admin: {
-    name: 'IT Admin',
+    name: 'IT Admin (Gives Help)',
     badgeCls: 'role-it',
-    icon: '👑',
+    icon: '🛠️',
     desc: 'Full administrative access to all modules and configurations',
     pages: ['dashboard', 'tickets', 'employees', 'assets', 'software', 'maintenance', 'onboarding', 'history', 'issues', 'import', 'settings'],
     actions: {
@@ -272,9 +272,9 @@ const DEFAULT_ROLE_PERMS = {
     }
   },
   employee: {
-    name: 'Employee (Self-Service)',
+    name: 'Employee (Need Help)',
     badgeCls: 'role-emp',
-    icon: '👤',
+    icon: '🙋',
     desc: 'Self-service IT helpdesk portal: raise tickets, track SLA countdown, view assigned assets',
     pages: ['tickets'],
     actions: {
@@ -294,9 +294,9 @@ const DEFAULT_ROLE_PERMS = {
     }
   },
   hr: {
-    name: 'HR Team',
+    name: 'HR Team (Onboarding)',
     badgeCls: 'role-hr',
-    icon: '👤',
+    icon: '📋',
     desc: 'Manages employee directory and submits new joining IT email requests',
     pages: ['employees', 'onboarding', 'tickets'],
     actions: {
@@ -1520,15 +1520,15 @@ function getRoleAccessSummaryHTML(role) {
 
 function getRoleHintText(r) {
   if (r === 'employee') {
-    return '🛡️ <b>Access:</b> <span class="badge b-acc">IT Helpdesk Only</span> (All other modules completely hidden)';
+    return '🙋 <b>Need Help:</b> <span class="badge b-acc">Sirf Apna Ticket Raise &amp; Track Karega</span> (Baki sab hidden)';
   } else if (r === 'hr') {
-    return '🛡️ <b>Access:</b> <span class="badge b-acc">Employees, Email Tasks &amp; Helpdesk</span>';
+    return '📋 <b>HR Team:</b> <span class="badge b-acc">Employees, New Joining &amp; Apna Ticket Raise Karega</span>';
   } else if (r === 'it_admin') {
-    return '👑 <b>Access:</b> <span class="badge b-ok">Full Super Admin</span> (All 11 modules permitted)';
+    return '🛠️ <b>Gives Help (IT Support):</b> <span class="badge b-ok">Sabhi Tickets Solve &amp; Full System Access</span>';
   } else if (r === 'viewer') {
-    return '👁️ <b>Access:</b> <span class="badge b-info">Read-Only Viewer</span>';
+    return '👁️ <b>View Only:</b> <span class="badge b-info">Sirf Dekh Sakta Hai (No Edits)</span>';
   } else if (r === 'finance') {
-    return '💼 <b>Access:</b> <span class="badge b-warn">Assets &amp; Software Auditing</span>';
+    return '💼 <b>Audit Only:</b> <span class="badge b-warn">Assets &amp; Software Cost Audit</span>';
   }
   return '';
 }
@@ -6042,11 +6042,11 @@ PAGES.settings = () => {
 
               <div style="flex:1.2;min-width:180px;">
                 <select id="assign-role-select" style="width:100%;font-size:13px;padding:9px 10px;font-weight:600;">
-                  <option value="employee">👤 Employee (Helpdesk Only)</option>
-                  <option value="hr">👤 HR Team (Employees &amp; Onboarding)</option>
-                  <option value="it_admin">👑 IT Admin (Full System Access)</option>
-                  <option value="viewer">👁️ Read-Only Viewer</option>
-                  <option value="finance">💼 Finance / Auditor</option>
+                  <option value="employee">🙋 Employee — Need Help (Raise Ticket)</option>
+                  <option value="it_admin">🛠️ IT Admin — Gives Help (Solve Tickets &amp; Full Access)</option>
+                  <option value="hr">📋 HR Team — Onboarding &amp; Raise Help</option>
+                  <option value="viewer">👁️ Viewer — Read-Only</option>
+                  <option value="finance">💼 Finance — Audit Only</option>
                 </select>
               </div>
 
@@ -6110,10 +6110,10 @@ PAGES.settings = () => {
                 </div>
 
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <select class="user-role-quick-change" data-email="${esc(em)}" style="font-size:12px;padding:4px 10px;font-weight:600;min-width:135px;">
-                    <option value="employee" ${r === 'employee' ? 'selected' : ''}>👤 Employee</option>
-                    <option value="hr" ${r === 'hr' ? 'selected' : ''}>👤 HR Team</option>
-                    <option value="it_admin" ${r === 'it_admin' ? 'selected' : ''}>👑 IT Admin</option>
+                  <select class="user-role-quick-change" data-email="${esc(em)}" style="font-size:12px;padding:4px 10px;font-weight:600;min-width:165px;">
+                    <option value="employee" ${r === 'employee' ? 'selected' : ''}>🙋 Need Help (Employee)</option>
+                    <option value="it_admin" ${r === 'it_admin' ? 'selected' : ''}>🛠️ Gives Help (IT Admin)</option>
+                    <option value="hr" ${r === 'hr' ? 'selected' : ''}>📋 HR Team</option>
                     <option value="viewer" ${r === 'viewer' ? 'selected' : ''}>👁️ Viewer</option>
                     <option value="finance" ${r === 'finance' ? 'selected' : ''}>💼 Finance</option>
                   </select>
@@ -6137,11 +6137,11 @@ PAGES.settings = () => {
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <span style="font-size:12px;color:var(--muted);font-weight:600;">Role:</span>
               <select id="perm-role-select" style="font-weight:600;font-size:12.5px;padding:5px 10px;">
-                <option value="employee" ${selectedPermRole === 'employee' ? 'selected' : ''}>👤 Employee (Self-Service)</option>
-                <option value="hr" ${selectedPermRole === 'hr' ? 'selected' : ''}>👤 HR Team</option>
+                <option value="employee" ${selectedPermRole === 'employee' ? 'selected' : ''}>🙋 Employee — Need Help (Raise Ticket)</option>
+                <option value="it_admin" ${selectedPermRole === 'it_admin' ? 'selected' : ''}>🛠️ IT Admin — Gives Help (Full Access)</option>
+                <option value="hr" ${selectedPermRole === 'hr' ? 'selected' : ''}>📋 HR Team — Onboarding &amp; Help</option>
                 <option value="viewer" ${selectedPermRole === 'viewer' ? 'selected' : ''}>👁️ Read-Only Viewer</option>
                 <option value="finance" ${selectedPermRole === 'finance' ? 'selected' : ''}>💼 Finance / Auditor</option>
-                <option value="it_admin" ${selectedPermRole === 'it_admin' ? 'selected' : ''}>👑 IT Admin (Full Access)</option>
               </select>
               <button class="btn sm" data-act="reset-role-perms" data-role="${esc(selectedPermRole)}" title="Reset to defaults">↺ Reset</button>
             </div>
