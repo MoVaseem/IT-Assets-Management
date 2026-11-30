@@ -221,6 +221,15 @@ function isFieldUser(e) {
   const text = `${e.department || ''} ${e.designation || ''} ${e.location || ''}`;
   return /\bfield\b|all\s*india/i.test(text);
 }
+
+function isFieldAsset(a) {
+  if (!a) return false;
+  const h = holderOf(a);
+  if (h && isFieldUser(h)) return true;
+  if (a.cf_assetScope && /field/i.test(a.cf_assetScope)) return true;
+  const text = `${a.department || ''} ${a.location || ''} ${a.remarks || ''}`;
+  return /\bfield\b|all\s*india/i.test(text);
+}
 const ASSET_FIELDS = [
   { title: 'Device' },
   { k: 'tag', l: 'Asset Tag', req: true, suggest: true }, 
@@ -2990,7 +2999,7 @@ const resolveAsset = str => IX.tag.get(normTag(String(str).split(' — ')[0])) |
 // ---------------- router ----------------
 const ui = {
   tickets: { q: '', status: '', priority: '', category: '', sla: '', assignedTo: '', sort: 'createdAt', dir: -1, page: 1, pageSize: 14 },
-  assets: { q: '', type: '', status: '', dept: '', make: '', os: '', sort: 'tag', dir: 1, page: 1, pageSize: 14 },
+  assets: { q: '', type: '', status: '', dept: '', make: '', os: '', field: '', sort: 'tag', dir: 1, page: 1, pageSize: 14 },
   employees: { q: '', dept: '', company: '', status: 'Active', has: '', field: '', sort: 'empCode', dir: 1, page: 1, pageSize: 14 },
   onboarding: { q: '', status: '', assignedTo: '', company: '', sort: 'createdAt', dir: -1, page: 1, pageSize: 14 },
   software: { q: '', lic: '', sort: 'name', dir: 1, page: 1, pageSize: 14 },
@@ -3070,13 +3079,31 @@ function renderNavSub(p) {
         );
   } else {
     const A = db.assets;
-    const typeCounts = new Map(countBy(A, a => a.type, 60));
-    const allTypes = uniqSorted([...getAssetTypes(), ...typeCounts.keys()]);
-    const types = allTypes
-      .map(t => [t, typeCounts.get(t) || 0])
-      .filter(([t, n]) => n > 0 || ['Laptop', 'Desktop', 'Mobile', 'HDD', 'RAM', 'Motherboard', 'Monitor', 'Mouse', 'Keyboard', 'Storage', 'SIM', 'Accessory'].includes(t));
-    html = allItem('All assets', ['q', 'type', 'status', 'dept', 'make', 'os'], A.length)
-      + (types.length ? `<div class="sub-body">${types.map(([t, n]) => item((TYPE_ICON[t] || '📦') + ' ' + t, 'type', t, n)).join('')}</div>` : '');
+    const fieldAssets = A.filter(isFieldAsset);
+    const officeAssets = A.filter(a => !isFieldAsset(a));
+    const coreTypes = ['Laptop', 'Desktop', 'Mobile', 'HDD', 'RAM', 'Motherboard', 'Monitor', 'Mouse', 'Keyboard', 'Storage', 'SIM', 'Accessory'];
+    const buildTypes = (arr, fieldVal) => {
+      const typeCounts = new Map(countBy(arr, a => a.type, 60));
+      const allTypes = uniqSorted([...getAssetTypes(), ...typeCounts.keys()]);
+      return allTypes
+        .map(t => [t, typeCounts.get(t) || 0])
+        .filter(([t, n]) => n > 0 || coreTypes.includes(t))
+        .map(([t, n]) => `<a href="javascript:void 0" class="subitem ${st.field === fieldVal && st.type === t ? 'on' : ''}" data-act="nav" data-page="assets" data-f='${esc(JSON.stringify({ field: fieldVal, type: t }))}'><span>${TYPE_ICON[t] || '📦'} ${esc(t)}</span><b>${n}</b></a>`)
+        .join('');
+    };
+    const subLink = (label, fObj, active, n) => `<a href="javascript:void 0" class="subitem ${active ? 'on' : ''}" data-act="nav" data-page="assets" data-f='${esc(JSON.stringify(fObj))}'><span>${esc(label)}</span><b>${n}</b></a>`;
+
+    html = allItem('All assets', ['q', 'type', 'status', 'dept', 'make', 'os', 'field'], A.length)
+      + group('field', `🚗 Field Assets (${fieldAssets.length})`)
+      + body('field',
+          subLink('All Field Assets', { field: 'yes', type: '' }, st.field === 'yes' && !st.type, fieldAssets.length)
+          + buildTypes(fieldAssets, 'yes')
+        )
+      + group('office', `🏢 Office Assets (${officeAssets.length})`)
+      + body('office',
+          subLink('All Office Assets', { field: 'no', type: '' }, st.field === 'no' && !st.type, officeAssets.length)
+          + buildTypes(officeAssets, 'no')
+        );
   }
   link.insertAdjacentHTML('afterend', `<div class="nav-sub">${html}</div>`);
 }
@@ -3231,6 +3258,7 @@ PAGES.assets = () => {
    <select data-filter="assets.dept">${opts(uniqSorted(db.assets.map(a => norm((holderOf(a) || a).department))), st.dept, 'All departments')}</select>
    <select data-filter="assets.make">${opts(uniqSorted(db.assets.map(a => norm(a.make).toUpperCase())), st.make, 'All makes')}</select>
    <select data-filter="assets.os">${opts(uniqSorted(db.assets.filter(a => a.os).map(a => osFamily(a.os))), st.os, 'All OS')}</select>
+   <select data-filter="assets.field"><option value="">All Asset Areas</option><option value="yes" ${st.field === 'yes' ? 'selected' : ''}>🚗 Field Assets (All India)</option><option value="no" ${st.field === 'no' ? 'selected' : ''}>🏢 Office Assets</option></select>
    <button class="btn" data-act="export-assets">⬇ Export CSV</button>
    <button class="btn primary" data-act="add-asset">+ Add Asset</button>
   </div><div id="list"></div>`;
@@ -3251,6 +3279,7 @@ const ASSET_COLS = [
 function filteredAssets() {
   const st = ui.assets;
   return db.assets.filter(a => (!st.type || a.type === st.type) && (!st.status || a.status === st.status)
+    && (!st.field || (st.field === 'yes' ? isFieldAsset(a) : !isFieldAsset(a)))
     && (!st.dept || norm((holderOf(a) || a).department) === st.dept) && (!st.make || norm(a.make).toUpperCase() === st.make)
     && (!st.os || osFamily(a.os) === st.os) && (!st.q || matchQ(hayAsset(a), st.q)));
 }
