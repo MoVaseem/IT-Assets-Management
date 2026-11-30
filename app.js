@@ -6241,13 +6241,7 @@ PAGES.settings = () => {
     <div class="settings-accordion-body">
       <p class="hint" style="margin:0 0 10px;font-size:12px;">HR new joiner email request inme se tag karegi (IT Person dropdown me dikhenge):</p>
       
-      <!-- Option A: Quick Add by typing -->
-      <div class="inline" style="margin-bottom:8px;">
-        <input id="new-it-in" placeholder="Type new IT person name..." style="flex:1;">
-        <button class="btn primary sm" data-act="add-it-btn">+ Add Member</button>
-      </div>
-
-      <!-- Option B: Search across ALL Users / Employees in the System -->
+      <!-- Search across ALL Users / Employees in the System (or type a new name) -->
       <div class="inline" style="margin-bottom:12px;background:var(--panel2);padding:8px 10px;border-radius:6px;border:1px solid var(--line);align-items:center;">
         <span style="font-size:12px;color:var(--muted);white-space:nowrap;">👥 Search Users:</span>
         <div style="flex:1;position:relative;min-width:220px;">
