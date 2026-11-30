@@ -3767,23 +3767,6 @@ function raiseTicketModal(preset = {}) {
     defaultEmp = db.employees.find(e => (e.email || '').toLowerCase().trim() === myEmail);
   }
 
-  // Determine assets held by selected employee
-  const getAssetsForEmp = (emp) => {
-    if (!emp) return [];
-    const empEmail = (emp.email || '').toLowerCase().trim();
-    const empCode = normTag(emp.empCode || '');
-    const empName = low(emp.name || '');
-    return db.assets.filter(a => {
-      const matchEmail = empEmail && (a.holderEmail || '').toLowerCase().trim() === empEmail;
-      const matchCode = empCode && normTag(a.empCode || '') === empCode;
-      const matchName = empName && low(a.holderName || '') === empName;
-      return matchEmail || matchCode || matchName;
-    });
-  };
-
-  const initialAssets = getAssetsForEmp(defaultEmp);
-  const dropdownAssets = initialAssets.length ? initialAssets : (!isEmployeeOnly ? db.assets.slice(0, 250) : []);
-  const autoSelectTag = initialAssets.length === 1 ? initialAssets[0].tag : '';
   const attachments = [];
 
   const body = `
@@ -3846,14 +3829,6 @@ function raiseTicketModal(preset = {}) {
           <option value="Medium" selected>🟡 Medium (24 Hours SLA - Standard Issue)</option>
           <option value="Low">🟢 Low (48 Hours SLA - General Query / Request)</option>
         </select>
-      </label>
-
-      <label style="grid-column:1 / -1"><b>Select Related Hardware / Laptop</b>
-        <select name="assetTag" id="tck-asset-select">
-          <option value="">— None / General Issue (No specific hardware) —</option>
-          ${dropdownAssets.map(a => `<option value="${esc(a.tag)}" ${a.tag === autoSelectTag ? 'selected' : ''}>💻 ${esc(a.tag)} · ${esc(a.type)} (${esc(a.make || '')} ${esc(a.model || '')} - Serial: ${esc(a.serialNo || '—')})${initialAssets.length ? ' [Assigned to You]' : ''}</option>`).join('')}
-        </select>
-        <span class="muted" style="font-size:11px;display:block;margin-top:4px">Linking your laptop/desktop allows the IT engineer to instantly inspect hardware specs, serial number &amp; warranty.</span>
       </label>
 
       <label style="grid-column:1 / -1"><b>Issue Title / Subject *</b>
