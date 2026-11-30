@@ -204,7 +204,7 @@ function getActiveFields(baseFields, target) {
 
 const EMP_FIELDS = [
   { k: 'empCode', l: 'Emp Code' }, { k: 'name', l: 'Full Name', req: true }, { k: 'email', l: 'Email', t: 'email' },
-  { k: 'phone', l: 'Mobile Number' }, { k: 'designation', l: 'Designation', list: 'designation' }, 
+  { k: 'phone', l: 'Mobile Number' }, { k: 'designation', l: 'Designation', t: 'search', opts: () => uniqSorted((db.employees || []).map(e => e.designation)) }, 
   { k: 'department', l: 'Department', t: 'search', opts: () => getDepartments() },
   { k: 'location', l: 'Location', t: 'search', opts: () => getLocations() }, 
   { k: 'company', l: 'Company / Payroll', t: 'search', opts: () => getCompanies() }, 
