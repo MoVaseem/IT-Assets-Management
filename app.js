@@ -2366,7 +2366,24 @@ async function syncFromSupabase() {
       const empRes = await sbClient.from('employees').select('*').limit(10000);
       if (empRes.error) throw empRes.error;
       db.employees = (empRes.data || []).map(e => unpackCustomFieldsFromRow('employees', e));
-      db.assets = [];
+
+      // Fetch only the logged-in employee's own assigned assets for Helpdesk & Ticket hardware selection
+      const myEmail = (currentUser?.email || '').toLowerCase().trim();
+      const myEmp = db.employees.find(e => (e.email || '').toLowerCase().trim() === myEmail);
+      const myEmpCode = normTag(myEmp?.empCode || '');
+      const myName = norm(myEmp?.name || '');
+      const filters = [];
+      if (myEmail) filters.push(`holderEmail.ilike.${myEmail}`);
+      if (myEmpCode) filters.push(`empCode.ilike.${myEmpCode}`);
+      if (myName) filters.push(`holderName.ilike.${myName}`);
+      let myAssetsData = [];
+      if (filters.length) {
+        const assetRes = await sbClient.from('assets').select('*').or(filters.join(',')).limit(200);
+        if (!assetRes.error && Array.isArray(assetRes.data)) {
+          myAssetsData = assetRes.data.map(a => unpackCustomFieldsFromRow('assets', a));
+        }
+      }
+      db.assets = myAssetsData;
       db.software = [];
       db.swAssign = [];
       db.maint = [];
@@ -3754,11 +3771,13 @@ function raiseTicketModal(preset = {}) {
   const getAssetsForEmp = (emp) => {
     if (!emp) return [];
     const empEmail = (emp.email || '').toLowerCase().trim();
-    const empCode = emp.empCode || '';
+    const empCode = normTag(emp.empCode || '');
+    const empName = low(emp.name || '');
     return db.assets.filter(a => {
       const matchEmail = empEmail && (a.holderEmail || '').toLowerCase().trim() === empEmail;
-      const matchCode = empCode && a.empCode === empCode;
-      return matchEmail || matchCode;
+      const matchCode = empCode && normTag(a.empCode || '') === empCode;
+      const matchName = empName && low(a.holderName || '') === empName;
+      return matchEmail || matchCode || matchName;
     });
   };
 
