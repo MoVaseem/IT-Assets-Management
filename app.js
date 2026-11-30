@@ -1593,6 +1593,34 @@ function getAllProvisionCandidates() {
   return list;
 }
 
+function renderEmpITSuggest(query = '') {
+  const box = $('#emp-it-suggest');
+  if (!box) return;
+  const q = norm(query).toLowerCase();
+  const curIT = getITTeam();
+  const all = getAllProvisionCandidates().filter(u => !curIT.some(t => low(t).includes(low(u.name || u.email))));
+  const hits = (q
+    ? all.filter(u => matchQ(low(`${u.name} ${u.email} ${u.empCode} ${u.phone} ${u.department} ${u.designation}`), q))
+    : all
+  ).slice(0, 25);
+
+  if (!hits.length) {
+    box.innerHTML = `<div style="padding:10px 12px;font-size:12px;color:var(--muted);">No matching user found.</div>`;
+    box.hidden = false;
+    return;
+  }
+
+  box.innerHTML = hits.map(u => {
+    const sub = [u.empCode, u.email, u.department, u.phone ? '📱 ' + u.phone : ''].filter(Boolean).join(' · ');
+    return `
+      <div class="sr-item" data-it-pick="${esc(u.name || u.email)}" style="cursor:pointer;padding:8px 12px;border-bottom:1px solid var(--line);">
+        <div style="font-size:12.5px;font-weight:700;color:var(--text);">${esc(u.name || u.email)} ${u.designation ? `<span class="muted" style="font-weight:400;font-size:11px;">· ${esc(u.designation)}</span>` : ''}</div>
+        <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(sub)}</div>
+      </div>`;
+  }).join('');
+  box.hidden = false;
+}
+
 function renderProvisionSuggest(query = '') {
   const box = $('#assign-role-suggest');
   if (!box) return;
@@ -6219,14 +6247,14 @@ PAGES.settings = () => {
         <button class="btn primary sm" data-act="add-it-btn">+ Add Member</button>
       </div>
 
-      <!-- Option B: Quick Add from Employee Master (New Joiner in IT) -->
-      <div class="inline" style="margin-bottom:12px;background:var(--panel2);padding:8px 10px;border-radius:6px;border:1px solid var(--line);">
-        <span style="font-size:12px;color:var(--muted);white-space:nowrap;">👥 From Employees:</span>
-        <select id="select-emp-it" style="flex:1;font-size:12px;">
-          <option value="">-- Select employee who joined IT --</option>
-          ${db.employees.filter(e => !curIT.some(t => low(t).includes(low(e.name)))).map(e => `<option value="${esc(e.name)}">${esc(e.name)} (${esc(e.department || 'No Dept')} - ${esc(e.empCode || '')})</option>`).join('')}
-        </select>
-        <button class="btn sm" data-act="add-it-from-emp">+ Add to IT</button>
+      <!-- Option B: Search across ALL Users / Employees in the System -->
+      <div class="inline" style="margin-bottom:12px;background:var(--panel2);padding:8px 10px;border-radius:6px;border:1px solid var(--line);align-items:center;">
+        <span style="font-size:12px;color:var(--muted);white-space:nowrap;">👥 Search Users:</span>
+        <div style="flex:1;position:relative;min-width:220px;">
+          <input id="select-emp-it" placeholder="Search by Name, Email, Emp Code, Dept or Phone..." style="width:100%;font-size:12.5px;padding:7px 10px;" autocomplete="off">
+          <div id="emp-it-suggest" hidden style="position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 28px rgba(0,0,0,0.35);max-height:260px;overflow-y:auto;z-index:60;"></div>
+        </div>
+        <button class="btn sm primary" data-act="add-it-from-emp">+ Add to IT</button>
       </div>
 
       <!-- Chips list with Manager crown -->
@@ -6802,14 +6830,30 @@ function bindGlobal() {
       if (EMAIL_RE.test(val) || (db.employees || []).some(emp => (emp.email || '').toLowerCase().trim() === val)) {
         populateProvisionDetails(val);
       }
+    } else if (e.target && e.target.id === 'select-emp-it') {
+      renderEmpITSuggest(e.target.value);
     }
   });
   document.addEventListener('focusin', e => {
     if (e.target && e.target.id === 'assign-role-email') {
       renderProvisionSuggest(e.target.value);
+    } else if (e.target && e.target.id === 'select-emp-it') {
+      renderEmpITSuggest(e.target.value);
     }
   });
   document.addEventListener('click', e => {
+    const itPick = e.target.closest('[data-it-pick]');
+    if (itPick) {
+      const inp = $('#select-emp-it');
+      const box = $('#emp-it-suggest');
+      if (inp) inp.value = itPick.dataset.itPick || '';
+      if (box) box.hidden = true;
+      return;
+    }
+    const itSug = $('#emp-it-suggest');
+    if (itSug && !itSug.hidden && !e.target.closest('#select-emp-it') && !e.target.closest('#emp-it-suggest')) {
+      itSug.hidden = true;
+    }
     const pick = e.target.closest('[data-prov-pick]');
     if (pick) {
       const em = pick.dataset.email || '';
