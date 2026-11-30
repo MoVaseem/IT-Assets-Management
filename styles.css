@@ -218,11 +218,11 @@ td.empty{text-align:center;color:var(--muted);padding:20px;cursor:default}
 
 /* cards & dashboard */
 .grid{display:grid;gap:14px}
-.kpis{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));margin-bottom:14px}
-.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 13px;cursor:pointer;min-width:0}
 .kpi:hover{border-color:var(--accent)}
-.kpi .v{font-size:26px;font-weight:700}
-.kpi .l{color:var(--muted);font-size:12px}
+.kpi .v{font-size:24px;font-weight:700;line-height:1.15}
+.kpi .l{color:var(--muted);font-size:11.5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kpi.warn .v{color:var(--warn)} .kpi.err .v{color:var(--err)} .kpi.ok .v{color:var(--ok)}
 .cards{grid-template-columns:repeat(auto-fill,minmax(330px,1fr));align-items:start}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;height:auto}
@@ -325,7 +325,7 @@ details.issue .rows div:hover{color:var(--accent)}
 @media (max-width:1200px){
   main{padding:16px}
   .sidebar{width:210px}
-  .kpis{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+  .kpis{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
 }
 
 /* tablets & phones: sidebar becomes a slide-in drawer */
