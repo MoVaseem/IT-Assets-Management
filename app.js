@@ -3051,11 +3051,13 @@ function renderNavSub(p) {
   let html = '';
   if (p === 'employees') {
     const E = db.employees;
-    const fieldCnt = E.filter(isFieldUser).length;
-    const depts = byName(countBy(E.filter(e => norm(e.department) && !isPlaceholderDash(e.department)), e => norm(e.department), 80));
+    const fieldEmps = E.filter(isFieldUser);
+    const officeEmps = E.filter(e => !isFieldUser(e));
+    const officeDepts = byName(countBy(officeEmps.filter(e => norm(e.department) && !isPlaceholderDash(e.department)), e => norm(e.department), 80));
     html = allItem('All employees', ['q', 'status', 'dept', 'company', 'has', 'field'], E.length)
-      + item('🚗 Field Users (All India)', 'field', 'yes', fieldCnt)
-      + (depts.length ? `<div class="sub-body">${list(depts, 'dept')}</div>` : '');
+      + `<a href="javascript:void 0" class="subitem ${st.field === 'yes' && !st.dept ? 'on' : ''}" data-act="nav" data-page="employees" data-f='{"field":"yes","dept":""}'><span>🚗 Field Users (All India)</span><b>${fieldEmps.length}</b></a>`
+      + `<a href="javascript:void 0" class="subitem ${st.field === 'no' && !st.dept ? 'on' : ''}" data-act="nav" data-page="employees" data-f='{"field":"no","dept":""}'><span>🏢 Office Staff</span><b>${officeEmps.length}</b></a>`
+      + (officeDepts.length ? `<div class="sub-body">${officeDepts.map(([v, n]) => `<a href="javascript:void 0" class="subitem ${st.dept === v && st.field === 'no' ? 'on' : ''}" data-act="nav" data-page="employees" data-f='${esc(JSON.stringify({ field: 'no', dept: v }))}'><span>${esc(v)}</span><b>${n}</b></a>`).join('')}</div>` : '');
   } else {
     const A = db.assets;
     const typeCounts = new Map(countBy(A, a => a.type, 60));
