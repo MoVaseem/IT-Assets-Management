@@ -2113,8 +2113,11 @@ async function sbBatchUpsert(table, rows) {
   const CHUNK_SIZE = 100;
   for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
     const chunk = rows.slice(i, i + CHUNK_SIZE).map(r => sanitizeForSupabase(table, r)).filter(Boolean);
-    const { error } = await sbClient.from(table).upsert(chunk, { onConflict: 'id' });
-    if (error) throw error;
+    if (!chunk.length) continue;
+    const { error } = (table === 'history' && !isITAdmin())
+      ? await sbClient.from(table).insert(chunk)
+      : await sbClient.from(table).upsert(chunk, { onConflict: 'id' });
+    if (error && !(table === 'history' && !isITAdmin() && error.code === '23505')) throw error;
   }
 }
 
@@ -2246,8 +2249,16 @@ async function syncDocsToCloud() {
       }
       for (let i = 0; i < changed.length; i += 25) {
         const chunk = changed.slice(i, i + 25);
-        const { error } = await sbClient.from(def.table).upsert(chunk.map(c => c.row), { onConflict: 'id' });
-        if (error) { console.warn(`Upsert ${def.table} failed:`, error.message); setSaveStatus(`⚠ ${def.label} cloud save failed: ${error.message}`, true); ok = false; break; }
+        const rowsToSend = chunk.map(c => c.row);
+        const { error } = (def.table === 'tickets' && !isITAdmin())
+          ? await sbClient.from(def.table).insert(rowsToSend)
+          : await sbClient.from(def.table).upsert(rowsToSend, { onConflict: 'id' });
+        if (error && !(def.table === 'tickets' && !isITAdmin() && error.code === '23505')) {
+          console.warn(`Upsert ${def.table} failed:`, error.message);
+          setSaveStatus(`⚠ ${def.label} cloud save failed: ${error.message}`, true);
+          ok = false;
+          break;
+        }
         chunk.forEach(c => snap.set(c.id, c.js));
       }
       const gone = Array.from(snap.keys()).filter(id => !seen.has(id));
@@ -2627,8 +2638,17 @@ async function pushPendingChanges() {
     if (!q || !q.size) continue;
     const records = Array.from(q.values());
     const sent = new Map(records.map(r => [r.id, canonJSON(r)]));
-    await sbBatchUpsert(tbl, records);                       // throws on error
-    sent.forEach((js, id) => { const cur = q.get(id); if (cur && canonJSON(cur) === js) q.delete(id); });
+    try {
+      await sbBatchUpsert(tbl, records);                       // throws on error
+      sent.forEach((js, id) => { const cur = q.get(id); if (cur && canonJSON(cur) === js) q.delete(id); });
+    } catch (err) {
+      if (tbl === 'history' && !isITAdmin()) {
+        console.warn('history sync skipped for non-admin:', err.message);
+        q.clear();
+      } else {
+        throw err;
+      }
+    }
   }
 
   if (dirtyQueue.settings) {
