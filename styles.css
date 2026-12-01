@@ -321,6 +321,10 @@ details.issue .rows div:hover{color:var(--accent)}
 .topbar{padding-top:max(12px,env(safe-area-inset-top))}
 .table-wrap{-webkit-overflow-scrolling:touch}
 
+@media (max-width:1440px){
+  th,td{padding:5px 8px;font-size:12.5px}
+  th{font-size:11px}
+}
 /* laptops / small desktops */
 @media (max-width:1200px){
   main{padding:16px}

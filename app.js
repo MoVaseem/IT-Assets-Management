@@ -3520,18 +3520,18 @@ const TICKET_COLS = [
   },
   {
     k: 'title',
-    l: 'Subject & Category',
+    l: 'Subject',
     render: t => `
       <div style="font-weight:600;color:var(--text)">${esc(t.title)}</div>
-      <div style="display:flex;align-items:center;gap:6px;margin-top:3px">
-        <span class="badge" style="font-size:11px;font-weight:500">${esc(t.category)}</span>
-        ${t.description ? `<span class="muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;" title="${esc(t.description)}">${esc(t.description)}</span>` : ''}
+      <div style="display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap">
+        <span class="badge" style="font-size:10.5px;font-weight:500">${esc(t.category)}</span>
+        ${t.description ? `<span class="muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;" title="${esc(t.description)}">${esc(t.description)}</span>` : ''}
       </div>
     `
   },
   {
     k: 'assetTag',
-    l: 'Linked Hardware',
+    l: 'Hardware',
     render: t => {
       if (!t.assetTag) return '<span class="muted">—</span>';
       return `
@@ -3549,7 +3549,7 @@ const TICKET_COLS = [
   },
   {
     k: 'slaDueAt',
-    l: 'SLA Engine',
+    l: 'SLA',
     sortVal: t => (t.slaDueAt ? new Date(t.slaDueAt).getTime() : 0),
     render: t => {
       const sla = getTicketSLA(t);
@@ -3558,7 +3558,7 @@ const TICKET_COLS = [
   },
   {
     k: 'assignedTo',
-    l: 'Assigned IT Person',
+    l: 'Assigned',
     render: t => {
       const isUnassigned = !t.assignedTo || t.assignedTo === 'Unassigned';
       return isUnassigned
@@ -3579,11 +3579,11 @@ const TICKET_COLS = [
       const isFinished = t.status === 'Resolved' || t.status === 'Closed';
       const isIT = canDo('canAssignTicket') || canDo('canResolveTicket') || isITAdmin();
       if (!isIT) {
-        return `<button class="btn sm" data-act="open-ticket" data-id="${esc(t.id)}">👁️ View Status</button>`;
+        return `<button class="btn sm" data-act="open-ticket" data-id="${esc(t.id)}">👁️ View</button>`;
       }
       return isFinished
-        ? `<button class="btn sm" data-act="open-ticket" data-id="${esc(t.id)}">View Details</button>`
-        : `<button class="btn sm primary" data-act="open-ticket" data-id="${esc(t.id)}">⚡ Process / Assign</button>`;
+        ? `<button class="btn sm" data-act="open-ticket" data-id="${esc(t.id)}">Details</button>`
+        : `<button class="btn sm primary" data-act="open-ticket" data-id="${esc(t.id)}">⚡ Process</button>`;
     }
   }
 ];
