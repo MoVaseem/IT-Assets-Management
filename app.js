@@ -254,12 +254,8 @@ const SW_FIELDS = [
   { k: 'notes', l: 'Notes (PO, licence reference — no passwords)', t: 'textarea', full: true },
 ];
 
-const DEFAULT_IT_TEAM = [
-  'Ashay Jain (Manager)',
-  'Mo Vaseem',
-  'Anis Singh Solanki',
-  'Vikash Meena'
-];
+const DEFAULT_IT_TEAM = [];
+const LEGACY_DEFAULT_IT_TEAM = ['Ashay Jain (Manager)', 'Mo Vaseem', 'Anis Singh Solanki', 'Vikash Meena'];
 
 const DEFAULT_ROLE_PERMS = {
   it_admin: {
@@ -2991,8 +2987,12 @@ function migrate(d) {
   if (!Array.isArray(out.settings.assetTypes) || !out.settings.assetTypes.length) out.settings.assetTypes = [...ASSET_TYPES];
   if (!Array.isArray(out.settings.customEmpFields)) out.settings.customEmpFields = [];
   if (!Array.isArray(out.settings.customAssetFields)) out.settings.customAssetFields = [];
-  if (!Array.isArray(out.settings.itTeam) || !out.settings.itTeam.length || out.settings.itTeam.includes('IT Support') || !out.settings.itTeam.some(t => /ashay/i.test(t))) {
-    out.settings.itTeam = [...DEFAULT_IT_TEAM];
+  if (!Array.isArray(out.settings.itTeam)) {
+    out.settings.itTeam = [];
+  }
+  if (!out.settings.clearedDefaultITTeam) {
+    out.settings.itTeam = out.settings.itTeam.filter(t => !LEGACY_DEFAULT_IT_TEAM.includes(t));
+    out.settings.clearedDefaultITTeam = true;
   }
   if (!out.settings.rolePermissions || typeof out.settings.rolePermissions !== 'object') {
     out.settings.rolePermissions = JSON.parse(JSON.stringify(DEFAULT_ROLE_PERMS));
@@ -7737,7 +7737,11 @@ function cleanCorruptedDataLocations() {
   if (!Array.isArray(db.settings.assetTypes)) db.settings.assetTypes = [...ASSET_TYPES];
   if (!Array.isArray(db.settings.customEmpFields)) db.settings.customEmpFields = [];
   if (!Array.isArray(db.settings.customAssetFields)) db.settings.customAssetFields = [];
-  if (!Array.isArray(db.settings.itTeam)) db.settings.itTeam = [...DEFAULT_IT_TEAM];
+  if (!Array.isArray(db.settings.itTeam)) db.settings.itTeam = [];
+  if (!db.settings.clearedDefaultITTeam) {
+    db.settings.itTeam = db.settings.itTeam.filter(t => !LEGACY_DEFAULT_IT_TEAM.includes(t));
+    db.settings.clearedDefaultITTeam = true;
+  }
   if (!db.settings.rolePermissions || typeof db.settings.rolePermissions !== 'object') {
     db.settings.rolePermissions = JSON.parse(JSON.stringify(DEFAULT_ROLE_PERMS));
   }
