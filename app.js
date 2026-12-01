@@ -263,10 +263,10 @@ const DEFAULT_IT_TEAM = [
 
 const DEFAULT_ROLE_PERMS = {
   it_admin: {
-    name: 'IT Admin (Gives Help)',
+    name: 'IT Admin (Super Admin)',
     badgeCls: 'role-it',
-    icon: '🛠️',
-    desc: 'Full administrative access to all modules and configurations',
+    icon: '👑',
+    desc: 'Full administrative access to all modules, user invites, permissions & system settings',
     pages: ['dashboard', 'tickets', 'employees', 'assets', 'software', 'maintenance', 'onboarding', 'history', 'issues', 'import', 'settings'],
     actions: {
       canRaiseTicket: true,
@@ -278,6 +278,28 @@ const DEFAULT_ROLE_PERMS = {
       canAddEditAsset: true,
       canAssignAsset: true,
       canDelete: true,
+      canExportCSV: true,
+      canManageSoftware: true,
+      canManageMaint: true,
+      canManageOnboarding: true
+    }
+  },
+  it_support: {
+    name: 'IT Guy (Limited)',
+    badgeCls: 'role-hr',
+    icon: '🔧',
+    desc: 'Limited IT support: solves tickets & manages assets/employees — no Settings, User Invites or Delete',
+    pages: ['dashboard', 'tickets', 'employees', 'assets', 'software', 'maintenance', 'onboarding', 'history', 'issues'],
+    actions: {
+      canRaiseTicket: true,
+      canViewAllTickets: true,
+      canAssignTicket: true,
+      canResolveTicket: true,
+      canAddEditEmp: true,
+      canViewAssetsInEmp: true,
+      canAddEditAsset: true,
+      canAssignAsset: true,
+      canDelete: false,
       canExportCSV: true,
       canManageSoftware: true,
       canManageMaint: true,
@@ -1488,6 +1510,14 @@ function getRoleAccessSummaryHTML(role) {
       '✅ Company assets aur employee records search aur view kar sakte hain',
       '🚫 Read-only access: Kisi bhi record ko add, edit ya delete nahi kar sakte'
     ];
+  } else if (role === 'it_support') {
+    allowed = ['📊 Dashboard', '🎫 Helpdesk (All Tickets)', '👥 Employees', '💻 Assets', '🧩 Software', '🛠️ Maintenance', '📧 Email Tasks'];
+    blocked = ['⚙️ Settings (User Invites / Permissions / Reset)', '🗑️ Delete Records'];
+    rights = [
+      '✅ Sabhi employees ke tickets dekh, assign aur resolve kar sakte hain',
+      '✅ Assets, Employees, Software aur Maintenance manage kar sakte hain',
+      '🚫 Settings, User Roles, Permissions aur Delete Records restricted hain'
+    ];
   } else if (role === 'finance') {
     allowed = ['📊 Dashboard', '💻 Assets (Valuation)', '🧩 Software (Licenses)', '🕘 History'];
     blocked = ['⚙️ Settings', '🛠️ Maintenance', '✉️ Email Requests', '👥 Employees'];
@@ -1538,7 +1568,9 @@ function getRoleHintText(r) {
   } else if (r === 'hr') {
     return '📋 <b>HR Team:</b> <span class="badge b-acc">Employees, New Joining &amp; Apna Ticket Raise Karega</span>';
   } else if (r === 'it_admin') {
-    return '🛠️ <b>Gives Help (IT Support):</b> <span class="badge b-ok">Sabhi Tickets Solve &amp; Full System Access</span>';
+    return '👑 <b>Super Admin:</b> <span class="badge b-ok">Full Access (Settings, User Invites, All Modules)</span>';
+  } else if (r === 'it_support') {
+    return '🔧 <b>IT Guy (Limited):</b> <span class="badge b-acc">Tickets &amp; Assets Support (No Settings / Delete)</span>';
   } else if (r === 'viewer') {
     return '👁️ <b>View Only:</b> <span class="badge b-info">Sirf Dekh Sakta Hai (No Edits)</span>';
   } else if (r === 'finance') {
@@ -1811,6 +1843,8 @@ async function showUserInviteModal(email, role, name = '', tempPass = '') {
     accessSummaryLine = '• 👑 Full System Admin Access (All modules, assets, users & cloud settings)';
   } else if (role === 'viewer') {
     accessSummaryLine = '• 👁️ Read-Only access to company assets & employee records';
+  } else if (role === 'it_support') {
+    accessSummaryLine = '• 🔧 IT Support (Solve Helpdesk Tickets, Manage Assets & Employees — Settings & Delete Restricted)';
   } else if (role === 'finance') {
     accessSummaryLine = '• 💼 Finance & Auditing (Asset book values & software license audits)';
   }
@@ -2253,10 +2287,11 @@ async function syncDocsToCloud() {
       for (let i = 0; i < changed.length; i += 25) {
         const chunk = changed.slice(i, i + 25);
         const rowsToSend = chunk.map(c => c.row);
-        const { error } = (def.table === 'tickets' && !isITAdmin())
+        const canUpsertTickets = isITAdmin() || getUserRole() === 'it_support';
+        const { error } = (def.table === 'tickets' && !canUpsertTickets)
           ? await sbClient.from(def.table).insert(rowsToSend)
           : await sbClient.from(def.table).upsert(rowsToSend, { onConflict: 'id' });
-        if (error && !(def.table === 'tickets' && !isITAdmin() && error.code === '23505')) {
+        if (error && !(def.table === 'tickets' && !canUpsertTickets && error.code === '23505')) {
           console.warn(`Upsert ${def.table} failed:`, error.message);
           setSaveStatus(`⚠ ${def.label} cloud save failed: ${error.message}`, true);
           ok = false;
@@ -2571,6 +2606,9 @@ function canWriteTable(t) {
   if (isITAdmin()) return true;
   if (t === 'history') return true;                    // everyone may append audit entries
   if (t === 'employees') return canAccessPage('employees') && (isHR() || canDo('canAddEditEmp'));
+  if (t === 'assets') return canAccessPage('assets') && (canDo('canAddEditAsset') || canDo('canAssignAsset'));
+  if (t === 'software' || t === 'sw_assign') return canAccessPage('software') && canDo('canManageSoftware');
+  if (t === 'maint') return canAccessPage('maintenance') && canDo('canManageMaint');
   return false;
 }
 
@@ -6117,7 +6155,8 @@ PAGES.settings = () => {
               <div style="flex:1.2;min-width:180px;">
                 <select id="assign-role-select" style="width:100%;font-size:13px;padding:9px 10px;font-weight:600;">
                   <option value="employee">🙋 Employee — Need Help (Raise Ticket)</option>
-                  <option value="it_admin">🛠️ IT Admin — Gives Help (Solve Tickets &amp; Full Access)</option>
+                  <option value="it_support">🔧 IT Guy — Limited Support (No Settings / Delete)</option>
+                  <option value="it_admin">👑 Super Admin — Full System Access</option>
                   <option value="hr">📋 HR Team — Onboarding &amp; Raise Help</option>
                   <option value="viewer">👁️ Viewer — Read-Only</option>
                   <option value="finance">💼 Finance — Audit Only</option>
@@ -6186,7 +6225,8 @@ PAGES.settings = () => {
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <select class="user-role-quick-change" data-email="${esc(em)}" style="font-size:12px;padding:4px 10px;font-weight:600;min-width:165px;">
                     <option value="employee" ${r === 'employee' ? 'selected' : ''}>🙋 Need Help (Employee)</option>
-                    <option value="it_admin" ${r === 'it_admin' ? 'selected' : ''}>🛠️ Gives Help (IT Admin)</option>
+                    <option value="it_support" ${r === 'it_support' ? 'selected' : ''}>🔧 IT Guy (Limited)</option>
+                    <option value="it_admin" ${r === 'it_admin' ? 'selected' : ''}>👑 Super Admin</option>
                     <option value="hr" ${r === 'hr' ? 'selected' : ''}>📋 HR Team</option>
                     <option value="viewer" ${r === 'viewer' ? 'selected' : ''}>👁️ Viewer</option>
                     <option value="finance" ${r === 'finance' ? 'selected' : ''}>💼 Finance</option>
@@ -6212,10 +6252,11 @@ PAGES.settings = () => {
               <span style="font-size:12px;color:var(--muted);font-weight:600;">Role:</span>
               <select id="perm-role-select" style="font-weight:600;font-size:12.5px;padding:5px 10px;">
                 <option value="employee" ${selectedPermRole === 'employee' ? 'selected' : ''}>🙋 Employee — Need Help (Raise Ticket)</option>
-                <option value="it_admin" ${selectedPermRole === 'it_admin' ? 'selected' : ''}>🛠️ IT Admin — Gives Help (Full Access)</option>
+                <option value="it_support" ${selectedPermRole === 'it_support' ? 'selected' : ''}>🔧 IT Guy — Limited Support (Customizable)</option>
                 <option value="hr" ${selectedPermRole === 'hr' ? 'selected' : ''}>📋 HR Team — Onboarding &amp; Help</option>
                 <option value="viewer" ${selectedPermRole === 'viewer' ? 'selected' : ''}>👁️ Read-Only Viewer</option>
                 <option value="finance" ${selectedPermRole === 'finance' ? 'selected' : ''}>💼 Finance / Auditor</option>
+                <option value="it_admin" ${selectedPermRole === 'it_admin' ? 'selected' : ''}>👑 Super Admin — Full Access</option>
               </select>
               <button class="btn sm" data-act="reset-role-perms" data-role="${esc(selectedPermRole)}" title="Reset to defaults">↺ Reset</button>
             </div>

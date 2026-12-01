@@ -296,43 +296,42 @@ create policy "user_roles_write" on user_roles for all to authenticated
 -- IT admin + HR can insert/update; only IT admin can delete.
 create policy "emp_select" on employees for select to authenticated using (is_invited());
 create policy "emp_insert" on employees for insert to authenticated
-  with check (id is not null and has_app_role('it_admin', 'hr'));
+  with check (id is not null and has_app_role('it_admin', 'it_support', 'hr'));
 create policy "emp_update" on employees for update to authenticated
-  using (has_app_role('it_admin', 'hr')) with check (id is not null and has_app_role('it_admin', 'hr'));
+  using (has_app_role('it_admin', 'it_support', 'hr')) with check (id is not null and has_app_role('it_admin', 'it_support', 'hr'));
 create policy "emp_delete" on employees for delete to authenticated using (is_it_admin());
 
 -- Assets / Software / Assignments / Maintenance:
--- read = IT admin, finance, viewer ; write = IT admin only.
+-- read = IT admin, IT support, finance, viewer ; write = IT admin & IT support ; delete = IT admin only.
 create policy "assets_select" on assets for select to authenticated
-  using (has_app_role('it_admin', 'finance', 'viewer'));
+  using (has_app_role('it_admin', 'it_support', 'finance', 'viewer'));
 create policy "assets_insert" on assets for insert to authenticated
-  with check (id is not null and tag is not null and is_it_admin());
+  with check (id is not null and tag is not null and has_app_role('it_admin', 'it_support'));
 create policy "assets_update" on assets for update to authenticated
-  using (is_it_admin()) with check (id is not null and is_it_admin());
+  using (has_app_role('it_admin', 'it_support')) with check (id is not null and has_app_role('it_admin', 'it_support'));
 create policy "assets_delete" on assets for delete to authenticated using (is_it_admin());
 
 create policy "sw_select" on software for select to authenticated
-  using (has_app_role('it_admin', 'finance', 'viewer'));
+  using (has_app_role('it_admin', 'it_support', 'finance', 'viewer'));
 create policy "sw_insert" on software for insert to authenticated
-  with check (id is not null and is_it_admin());
+  with check (id is not null and has_app_role('it_admin', 'it_support'));
 create policy "sw_update" on software for update to authenticated
-  using (is_it_admin()) with check (id is not null and is_it_admin());
+  using (has_app_role('it_admin', 'it_support')) with check (id is not null and has_app_role('it_admin', 'it_support'));
 create policy "sw_delete" on software for delete to authenticated using (is_it_admin());
 
 create policy "sw_assign_select" on sw_assign for select to authenticated
-  using (has_app_role('it_admin', 'finance', 'viewer'));
+  using (has_app_role('it_admin', 'it_support', 'finance', 'viewer'));
 create policy "sw_assign_write" on sw_assign for all to authenticated
-  using (is_it_admin()) with check (id is not null and is_it_admin());
+  using (has_app_role('it_admin', 'it_support')) with check (id is not null and has_app_role('it_admin', 'it_support'));
 
 create policy "maint_select" on maint for select to authenticated
-  using (has_app_role('it_admin', 'finance', 'viewer'));
+  using (has_app_role('it_admin', 'it_support', 'finance', 'viewer'));
 create policy "maint_write" on maint for all to authenticated
-  using (is_it_admin()) with check (id is not null and is_it_admin());
+  using (has_app_role('it_admin', 'it_support')) with check (id is not null and has_app_role('it_admin', 'it_support'));
 
--- History (audit log): everyone logged-in may APPEND entries; only IT admin
--- (and finance/viewer, read-only) can read; only IT admin can alter/delete.
+-- History (audit log): everyone logged-in may APPEND entries; only IT admin / IT support / finance / viewer can read; only IT admin can alter/delete.
 create policy "history_select" on history for select to authenticated
-  using (has_app_role('it_admin', 'finance', 'viewer'));
+  using (has_app_role('it_admin', 'it_support', 'finance', 'viewer'));
 create policy "history_insert" on history for insert to authenticated
   with check (id is not null and is_invited());
 create policy "history_update" on history for update to authenticated
@@ -455,25 +454,25 @@ drop policy if exists "onb_update" on onboarding_requests;
 drop policy if exists "onb_delete" on onboarding_requests;
 drop policy if exists "handovers_all" on handovers;
 
--- Tickets: you see your own; IT admin / finance / viewer see all.
--- Insert: for yourself (or IT admin / HR on behalf of someone). Only IT admin edits/deletes.
+-- Tickets: you see your own; IT admin / IT support / finance / viewer see all.
+-- Insert: for yourself (or IT admin / IT support / HR on behalf of someone). IT admin / IT support can update; only IT admin deletes.
 create policy "tickets_select" on tickets for select to authenticated
-  using (has_app_role('it_admin', 'finance', 'viewer')
+  using (has_app_role('it_admin', 'it_support', 'finance', 'viewer')
          or (is_invited() and lower("empEmail") = lower(coalesce(auth.jwt() ->> 'email', ''))));
 create policy "tickets_insert" on tickets for insert to authenticated
-  with check (id is not null and is_invited() and (has_app_role('it_admin', 'hr')
+  with check (id is not null and is_invited() and (has_app_role('it_admin', 'it_support', 'hr')
          or lower("empEmail") = lower(coalesce(auth.jwt() ->> 'email', ''))));
 create policy "tickets_update" on tickets for update to authenticated
-  using (is_it_admin()) with check (is_it_admin());
+  using (has_app_role('it_admin', 'it_support')) with check (has_app_role('it_admin', 'it_support'));
 create policy "tickets_delete" on tickets for delete to authenticated using (is_it_admin());
 
--- Email / onboarding requests: HR raises them, IT admin processes them.
+-- Email / onboarding requests: HR raises them, IT admin / IT support processes them.
 create policy "onb_select" on onboarding_requests for select to authenticated
-  using (has_app_role('it_admin', 'hr'));
+  using (has_app_role('it_admin', 'it_support', 'hr'));
 create policy "onb_insert" on onboarding_requests for insert to authenticated
-  with check (id is not null and has_app_role('it_admin', 'hr'));
+  with check (id is not null and has_app_role('it_admin', 'it_support', 'hr'));
 create policy "onb_update" on onboarding_requests for update to authenticated
-  using (has_app_role('it_admin', 'hr')) with check (has_app_role('it_admin', 'hr'));
+  using (has_app_role('it_admin', 'it_support', 'hr')) with check (has_app_role('it_admin', 'it_support', 'hr'));
 create policy "onb_delete" on onboarding_requests for delete to authenticated using (is_it_admin());
 
 -- Signed handover certificates (contain signature images): IT admin only.
