@@ -480,7 +480,7 @@ create policy "onb_delete" on onboarding_requests for delete to authenticated us
 create policy "handovers_all" on handovers for all to authenticated
   using (is_it_admin()) with check (id is not null and is_it_admin());
 
-grant select, insert, update, delete on tickets, onboarding_requests, handovers to authenticated;
+grant select, insert, update, delete on public.user_roles, public.settings, public.employees, public.assets, public.software, public.sw_assign, public.maint, public.history, public.tickets, public.onboarding_requests, public.handovers to authenticated;
 revoke all on tickets, onboarding_requests, handovers from anon;
 
 -- Realtime (per-table, errors are NOT swallowed)

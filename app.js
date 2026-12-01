@@ -941,6 +941,7 @@ async function pushUserRole(email, role) {
     console.warn('pushUserRole failed', e);
     // schema.sql not installed in Supabase yet: do not block inviting, but tell the admin loudly (see invite dialog)
     if (e && (e.code === 'PGRST205' || e.code === '42P01' || /schema cache|does not exist/i.test(e.message || ''))) return 'nosetup';
+    if (e && /permission denied/i.test(e.message || '')) return 'perm';
     toast('Server role save failed: ' + (e.message || e), 'err');
     return false;
   }
@@ -1885,6 +1886,8 @@ Kripya upar diye gaye link par jakar sign in karein aur apna password update kar
 
   if (inviteSaved === 'nosetup') {
     emailStatus += '<br><span style="color:var(--warn);font-size:11.5px;">⚠️ Supabase me <code>schema.sql</code> abhi run nahi hua, isliye invite-only abhi server par enforce nahi ho raha. Pehle schema.sql run karein (SQL Editor), phir yahi invite dobara bhejein.</span>';
+  } else if (inviteSaved === 'perm') {
+    emailStatus += '<br><span style="color:var(--warn);font-size:11.5px;">⚠️ Supabase SQL Editor me <code>user_roles</code> / <code>settings</code> table ki GRANT permission missing hai. Ek baar SQL permission fix run kar dein, phir future me sabhi invites automatic save honge.</span>';
   }
 
   const body = `
