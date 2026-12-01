@@ -551,11 +551,33 @@ function emptyDb() {
 let db = emptyDb();
 let IX = {};
 
+function getUserDisplayNameByEmail(em) {
+  const email = norm(em).toLowerCase();
+  const emp = (db.employees || []).find(e => (e.email || '').toLowerCase().trim() === email);
+  return emp && emp.name ? emp.name : email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
 function getITTeam() {
-  if (Array.isArray(db.settings.itTeam) && db.settings.itTeam.length) {
-    return db.settings.itTeam;
-  }
-  return [...DEFAULT_IT_TEAM];
+  const base = (Array.isArray(db.settings.itTeam) && db.settings.itTeam.length)
+    ? [...db.settings.itTeam]
+    : [...DEFAULT_IT_TEAM];
+  const overrides = db.settings?.userRoleOverrides || {};
+  Object.entries(overrides).forEach(([em, role]) => {
+    if (role === 'it_support' || role === 'it_admin') {
+      const name = getUserDisplayNameByEmail(em);
+      if (name && !base.some(t => low(t) === low(name) || low(t).includes(low(name)))) {
+        base.push(name);
+      }
+    }
+  });
+  return base;
+}
+
+function removeFromITTeamByEmail(email) {
+  if (!Array.isArray(db.settings.itTeam) || !email) return;
+  const name = getUserDisplayNameByEmail(email);
+  if (!name) return;
+  db.settings.itTeam = db.settings.itTeam.filter(t => low(t) !== low(name));
 }
 function suggestEmail(name) {
   if (!name) return '';
@@ -6869,6 +6891,7 @@ function bindGlobal() {
       if (!email || !role) return;
       if (!db.settings.userRoleOverrides) db.settings.userRoleOverrides = {};
       db.settings.userRoleOverrides[email] = role;
+      if (role !== 'it_support' && role !== 'it_admin') removeFromITTeamByEmail(email);
       trackUserLogin(email);
       dirtyQueue.settings = true;
       save();
@@ -7309,6 +7332,7 @@ function bindGlobal() {
         if (db.settings.userRoleOverrides) {
           delete db.settings.userRoleOverrides[email];
         }
+        removeFromITTeamByEmail(email);
         if (!isSuperAdminEmail(email)) dropUserRole(email);
         if (Array.isArray(db.settings.knownUsers)) {
           db.settings.knownUsers = db.settings.knownUsers.filter(u => (u || '').toLowerCase().trim() !== email);
