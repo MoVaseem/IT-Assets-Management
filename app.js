@@ -3498,13 +3498,13 @@ LISTS.history = () => {
 const TICKET_COLS = [
   {
     k: 'id',
-    l: 'Ticket ID',
+    l: 'ID',
     sortVal: t => t.id,
     render: t => `
-      <div style="display:flex;align-items:center;gap:6px">
-        <b class="mono" style="color:var(--accent);font-size:13px">#${esc(t.id)}</b>
+      <div style="display:flex;align-items:center;gap:4px">
+        <b class="mono" style="color:var(--accent);font-size:12.5px;white-space:nowrap">#${esc(t.id)}</b>
       </div>
-      <div class="muted" style="font-size:11px">${ago(t.createdAt)}</div>
+      <div class="muted" style="font-size:10.5px;white-space:nowrap">${ago(t.createdAt)}</div>
     `
   },
   {
@@ -3512,8 +3512,8 @@ const TICKET_COLS = [
     l: 'Raised By',
     sortVal: t => t.empName,
     render: t => `
-      <b>${esc(t.empName || 'Employee')}</b>
-      <div class="muted" style="font-size:11px">
+      <b style="white-space:normal">${esc(t.empName || 'Employee')}</b>
+      <div class="muted" style="font-size:10.5px;white-space:normal;line-height:1.25">
         ${esc(t.empCode ? t.empCode + ' · ' : '')}${esc(t.department || '')} ${t.location ? '(' + esc(t.location) + ')' : ''}
       </div>
     `
